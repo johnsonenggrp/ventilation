@@ -99,6 +99,20 @@ em{font-style:italic;color:var(--muted)}
 .inst-tools{display:flex;gap:6px;align-items:center;margin-left:auto}
 .inst-tools .nm{font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--in-line);background:var(--in-bg);border-radius:6px;width:170px}
 .inst-tools .copy-sel{width:auto;max-width:230px;color:var(--brand);font-weight:600;cursor:pointer}
+/* Combined barn: its three areas (switcher under the barn pills), the "+ Combined barn" tab of an older site, the note at the top of each area, the shared tables shown read-only on the wean / isolation room */
+.area-tabs{order:9;flex:1 0 100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:10px;border-top:1px dashed var(--line)}
+.area-lbl{font-size:12px;font-weight:600;color:var(--muted);margin-right:2px}
+.area-tab{font:inherit;font-size:13px;font-weight:650;color:var(--brand-d);background:#fff;border:1px solid var(--line);padding:6px 14px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.area-tab:hover{border-color:var(--brand)}
+.area-tab.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.area-add{font:inherit;font-size:13px;font-weight:650;color:var(--brand);background:transparent;border:1px dashed var(--line);padding:6px 14px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.area-add:hover{border-color:var(--brand);background:#fff}
+.combo-note .cn-remove{margin-top:10px}
+.barn-tab-add{border:1px dashed var(--line);border-bottom:none;color:var(--brand);font-size:13px;font-weight:700}
+.combo-note .cn-text{margin:0;font-size:13px;line-height:1.5;color:var(--ink)}
+.cat-shared{box-shadow:inset 3px 0 0 var(--brand)}
+.cat-shared .cat-shared-note{color:var(--brand-d);font-style:normal;font-weight:600}
+.chip-group{margin:8px 0 0;font-size:12px;color:var(--muted)}
 .btn{font:inherit;font-size:12.5px;font-weight:600;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:7px;padding:6px 11px;cursor:pointer}
 .btn:hover{background:#eef4fa;border-color:var(--brand)}
 .btn.danger{color:var(--bad)}.btn.danger:hover{background:var(--bad-bg);border-color:var(--bad)}
@@ -4588,7 +4602,7 @@ const VENT = (function () {
     { k: 'perHeadMax', limKey: 'flowMax', label: 'CFM / Pig (Max)', unit: '' }, { k: 'perHeadMin', limKey: 'flowMin', label: 'CFM / Pig (Min)', unit: '' }, { k: 'airSpeed', label: 'Air Speed (Max)', unit: 'ft/min' }, { k: 'spCalc', label: 'Calc. Static Press.', unit: 'in' }];
   const okTgt = v => v !== '' && v != null && typeof v !== 'boolean' && isFinite(+v) && +v >= 0;
   const limitsOf = (type, inst) => {
-    const base = D.barns[type].limits, out = {}; Object.keys(base).forEach(k => { out[k] = base[k]; });
+    const base = D.barns[barnKey(type, inst)].limits, out = {}; Object.keys(base).forEach(k => { out[k] = base[k]; });
     const t = inst && inst.targets; if (!t) return out;
     TARGET_ROWS.forEach(r => { const v = t[r.k]; if (!Array.isArray(v)) return; const lo = okTgt(v[0]) ? +v[0] : null, hi = okTgt(v[1]) ? +v[1] : null; out[r.limKey || r.k] = (lo == null && hi == null) ? null : [lo, hi]; });
     return out;
@@ -4626,7 +4640,38 @@ const VENT = (function () {
   const limText = l => !l ? 'no limit' : (l[0] != null && l[1] != null) ? l[0] + '–' + l[1] : l[0] != null ? '≥ ' + l[0] : '≤ ' + l[1];
   // "Positive pressure in barn, in" (Input Sheet B8 of the Positive workbooks, 0.07): the pressure the barn is held above outside; it adds to what the supply fans work against.
   const BARN_PRESSURE_DEFAULT = 0.07;
-  const SITE_KINDS = { sow: D.meta.barns.slice(), finishing: ['Finishing'] };
+  /* ---- Combined barns (Dennis, 2026-12-01: a farrowing barn that holds a wean room and an isolation room; the template's Combined sheet) ----
+     A Combined barn is a tab of its own ('Combined') whose every barn is a GROUP of linked areas, stored as ordinary instances next to each other in config.instances.Combined, each
+     carrying inst.combo = { id, role }: the FARROWING rooms ('far', the head, always there) and, only when the building has them, a WEAN room ('wean') and an ISOLATION room ('iso') (a wean room
+     sometimes, an isolation room sometimes, or both: they open onto the same hallway as the farrowing rooms but have their own fans on the wall opposite it and their own ceiling inlets). Each area has its own building, targets, fans, inlets, inlet filters, shutters
+     (and dampers when positive), judged against its own barn type's goals. The COOL CELLS, the FILTER BANK and the SOFFIT are shared: they are entered once, on the farrowing rooms, and are checked
+     against the air of the three areas added up (cool cells and filter bank against every area's max-vent flow x Filter Oversizing, the soffit against every area's min-vent flow); the wean and
+     isolation rooms read those tables from the farrowing rooms (computeSection b.combo) and so rate their fans at the same shared air path. A positive combined barn has no inlet filters and no soffit,
+     as every positive barn. Nothing is stored on a barn that is not combined, so every older site is unchanged. See docs/COMBINED_BARNS.md. */
+  const COMBO = 'Combined', COMBO_ROLES = ['far', 'wean', 'iso'];
+  const COMBO_BARN = { far: 'Farrowing', wean: 'Wean', iso: 'Isolation' };                         // the barn type whose layout, goals and starting pressures each area uses
+  const COMBO_LABEL = { far: 'Farrowing rooms', wean: 'Wean room', iso: 'Isolation room' };
+  const COMBO_SHARED = ['coolCell', 'filter', 'soffit'];
+  const COMBO_ROUNDS = 8;   // most rounds Recommend sizing takes to settle a locked shared table's pressure (it stops as soon as the pressure stops moving; an unlocked barn needs one)                                           // entered once, on the farrowing rooms
+  const comboOf = inst => (inst && inst.combo && COMBO_BARN[inst.combo.role]) ? inst.combo : null;
+  const barnKey = (type, inst) => { const c = comboOf(inst); return c ? COMBO_BARN[c.role] : type; };   // the D.barns entry a barn is judged by
+  const dname = inst => { const c = comboOf(inst); return c ? inst.name + ' · ' + COMBO_LABEL[c.role] : (inst && inst.name); };   // the name shown for a barn: an area of a combined barn says which
+  const comboGroup = (config, inst) => { const c = comboOf(inst); if (!c) return null; const g = {}; (((config && config.instances) || {})[COMBO] || []).forEach(x => { const y = comboOf(x); if (y && y.id === c.id) g[y.role] = x; }); return g; };   // { far, wean, iso } of inst's combined barn
+  // add a wean room / an isolation room to a combined barn (blank, named like the barn, right after its other areas); remove one again (the farrowing rooms stay). Both return the area concerned, or null.
+  const comboAddArea = (config, inst, role) => {
+    const g = comboGroup(config, inst), arr = (config.instances || {})[COMBO]; if (!g || !g.far || role === 'far' || COMBO_ROLES.indexOf(role) < 0 || g[role]) return null;
+    const a = Object.assign(makeBlankInstance(COMBO_BARN[role], g.far.name), { combo: { id: g.far.combo.id, role } });
+    const at = Math.max.apply(null, COMBO_ROLES.filter(r => g[r] && COMBO_ROLES.indexOf(r) < COMBO_ROLES.indexOf(role)).map(r => arr.indexOf(g[r])));
+    arr.splice(at + 1, 0, a); return a;
+  };
+  const comboRemoveArea = (config, inst, role) => {
+    const g = comboGroup(config, inst), arr = (config.instances || {})[COMBO]; if (!g || role === 'far' || !g[role]) return null;
+    const a = g[role]; arr.splice(arr.indexOf(a), 1); return a;
+  };
+  // "the farrowing rooms, the wean room and the isolation room" for the areas a combined barn has (roles in COMBO_ROLES order)
+  const comboNames = roles => { const n = COMBO_ROLES.filter(r => roles.indexOf(r) >= 0).map(r => 'the ' + COMBO_LABEL[r].toLowerCase()); return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]; };
+  const comboAllOf = roles => roles.length >= 3 ? 'all three areas' : roles.length === 2 ? 'both areas' : 'the farrowing rooms';
+  const SITE_KINDS = { sow: D.meta.barns.concat([COMBO]), finishing: ['Finishing'] };
   if (D.barns && D.barns.GDU && !D.barns.Finishing) D.barns.Finishing = JSON.parse(JSON.stringify(D.barns.GDU));
   // which of the equipment categories a scenario uses: positive has no inlet filters or soffit and (farrowing aside) adds the min vent damper
   const CATS_NEG = ['fan', 'inlet', 'inletFilter', 'coolCell', 'filter', 'soffit', 'shutter'];
@@ -4706,12 +4751,16 @@ const VENT = (function () {
   // before these modes existed has no spMode: its tunnel fans keep the entered pressure (those numbers never change on their own) and its min fans are calculated (see modeOf).
   const newSpMode = () => ({ existing: { fan: 'auto', fanMin: 'calc' }, proposed: { fan: 'auto', fanMin: 'calc' } });
   function makeBlankInstance(barnName, name) { const s = D.barns[barnName]; return { name, type: s.type, building: blankBuilding(barnName), sp: clone(s.staticPressure), spMode: newSpMode(), rows: { existing: emptyCats(), proposed: emptyCats() } }; }
+  // A new Combined barn starts as its farrowing rooms (a wean room and an isolation room are added only if the building has them: comboAddArea); any other type is one blank barn. Every area starts with the
+  // starting pressures of its own barn type.
+  const newComboId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  function makeBlanks(type, name, roles) { if (type !== COMBO) return [makeBlankInstance(type, name)]; const id = newComboId(), want = Array.isArray(roles) && roles.length ? roles : ['far']; return COMBO_ROLES.filter(role => role === 'far' || want.indexOf(role) >= 0).map(role => Object.assign(makeBlankInstance(COMBO_BARN[role], name), { combo: { id, role } })); }
   function makeSampleInstance(barnName, name) { const s = D.barns[barnName]; return { name, type: s.type, building: clone(s.building), sp: clone(s.staticPressure), spMode: newSpMode(), rows: clone(s.rows) }; }
   function sampleSnapshot() { const instances = {}, idx = {}; D.meta.barns.forEach(t => { instances[t] = [makeSampleInstance(t, 'Barn 1')]; idx[t] = 0; }); return { v: 2, fanReductionPct: D.farmWide.fanReductionPct, headLoss: D.farmWide.headLoss, filterOversizingPct: D.farmWide.filterOversizingPct, openingCoeff: OC_DEFAULT, types: D.meta.barns.slice(), activeType: D.meta.barns[0], idx, instances }; }
   function blankSnapshot(counts, opts) {
     counts = counts || {}; opts = opts || {}; const instances = {}, idx = {};
     const kind = opts.kind === 'finishing' ? 'finishing' : 'sow', types = SITE_KINDS[kind].slice();
-    types.forEach(t => { const n = Math.max(0, parseInt(counts[t], 10) || 0); instances[t] = []; for (let i = 0; i < n; i++) instances[t].push(makeBlankInstance(t, 'Barn ' + (i + 1))); idx[t] = 0; });
+    types.forEach(t => { const n = Math.max(0, parseInt(counts[t], 10) || 0); instances[t] = []; for (let i = 0; i < n; i++) makeBlanks(t, 'Barn ' + (i + 1), opts.combinedAreas).forEach(x => instances[t].push(x)); idx[t] = 0; });
     const activeType = types.find(t => instances[t].length) || types[0];
     const snap = { v: 2, fanReductionPct: D.farmWide.fanReductionPct, headLoss: D.farmWide.headLoss, filterOversizingPct: D.farmWide.filterOversizingPct, openingCoeff: OC_DEFAULT, types, activeType, idx, instances };
     // only a site that is not the plain sow / negative / negative one carries the new fields, so every older site and every test that compares snapshots is unchanged
@@ -4814,7 +4863,18 @@ const VENT = (function () {
     const sp = {}; Object.keys(inst.sp[scenario]).forEach(k => { const raw = inst.sp[scenario][k]; if (k === 'fanMin' && (raw === '' || raw == null)) return; sp[k] = num(raw); });
     if (sp.damper == null && sp.shutter != null) sp.damper = sp.shutter;   // a barn that never had a damper pressure rates it like the shutter
     const rq = reqsOf(inst); if (rq) b.reqs = rq;   // required CFM typed for a Sufficient / Insufficient check
+    const cb = comboOf(inst), g = cb && comboGroup(config, inst);
+    if (g && cb.role === 'far') {   // the farrowing rooms: the shared tables serve the other areas too, so add their air (the wean and isolation rooms are one "room" each)
+      const others = { fanMax: 0, fanMin: 0, areas: [] };
+      ['wean', 'iso'].forEach(r => { const a = g[r]; if (!a) return; const q = scenarioInputs(config, a, scenario), t = computeSection(q.b, q.sp, a.rows[scenario], limitsOf(COMBO, a)).totals; others.fanMax += t.fanMax; others.fanMin += t.fanMin; others.areas.push(r); });
+      b.combo = { role: 'far', others };
+    } else if (g && g.far && g.far !== inst) b.combo = { role: cb.role, shared: comboShared(g.far, scenario) };   // the wean / isolation room: the cool cells, filter bank and soffit are the farrowing rooms'
     return { b, sp };
+  }
+  // the shared tables of a combined barn as the other areas see them: the farrowing rooms' rows and static pressures for one scenario
+  function comboShared(head, scenario) {
+    const r = (head.rows && head.rows[scenario]) || {}, s = (head.sp && head.sp[scenario]) || {};
+    return { rows: { coolCell: r.coolCell || [], filter: r.filter || [], soffit: r.soffit || [] }, sp: { coolCell: num(s.coolCell), filter: num(s.filter), soffit: num(s.soffit) } };
   }
   function evalScenario(config, type, inst, scenario) {
     const { b, sp } = scenarioInputs(config, inst, scenario);
@@ -4832,9 +4892,13 @@ const VENT = (function () {
     const barns = []; const types = (config && config.types) || D.meta.barns;
     types.forEach(type => (((config && config.instances) || {})[type] || []).forEach(inst => {
       const a = assess(evalScenario(config, type, inst, scenario));
-      barns.push({ type, name: inst.name, status: statusOf(a), issues: a.issues, repairs: scenario === 'existing' ? countRepairs(inst) : 0 });
+      const cb = comboOf(inst);
+      barns.push(Object.assign({ type, name: dname(inst), status: statusOf(a), issues: a.issues, repairs: scenario === 'existing' ? countRepairs(inst) : 0 }, cb ? { group: cb.id } : {}));
     }));
-    return { barns, counts: { total: barns.length, ok: barns.filter(x => x.status === 'ok').length, bad: barns.filter(x => x.status === 'bad').length, incomplete: barns.filter(x => x.status === 'incomplete').length, repairs: barns.reduce((s, b) => s + b.repairs, 0), needRepair: barns.filter(b => b.repairs > 0).length } };
+    // a combined barn counts as ONE barn in the totals: bad if any of its areas is, else adequate if any area is judged (an area with nothing recorded does not hold the others back), else incomplete
+    const units = [], byGroup = {};
+    barns.forEach(x => { if (!x.group) units.push(x); else if (!byGroup[x.group]) { byGroup[x.group] = { status: x.status, repairs: x.repairs }; units.push(byGroup[x.group]); } else { const u = byGroup[x.group]; u.repairs += x.repairs; u.status = (u.status === 'bad' || x.status === 'bad') ? 'bad' : (u.status === 'ok' || x.status === 'ok') ? 'ok' : 'incomplete'; } });
+    return { barns, counts: { total: units.length, ok: units.filter(x => x.status === 'ok').length, bad: units.filter(x => x.status === 'bad').length, incomplete: units.filter(x => x.status === 'incomplete').length, repairs: units.reduce((s, b) => s + b.repairs, 0), needRepair: units.filter(b => b.repairs > 0).length } };
   }
 
   /* ---- "To add": what the existing equipment leaves to buy, counted in the sizes already in the barn ----
@@ -5075,8 +5139,9 @@ const VENT = (function () {
     return { p: best.p, ok: false, cap: best.cap };
   }
   function recommendProposed(type, inst, fanReductionPct, filterOversizingPct, opts) {
-    const bd = D.barns[type]; if (!bd) return [];
-    const isFar = bd.type === 'far', POSM = !!(opts && opts.pressure === POS), want = holdKeys(isFar, POSM ? POS : NEG).filter(k => inst.holds && inst.holds[k]);
+    const bd = D.barns[barnKey(type, inst)]; if (!bd) return [];
+    const isFar = bd.type === 'far', POSM = !!(opts && opts.pressure === POS), onlyShared = !!(opts && opts.combo && opts.combo.shared);   // the wean / isolation room has no cool cells, filter bank or soffit of its own to lock
+    const want = holdKeys(isFar, POSM ? POS : NEG).filter(k => inst.holds && inst.holds[k] && !(onlyShared && COMBO_SHARED.indexOf(k) >= 0));
     const held = want.filter(k => hasEquip((inst.rows.proposed || {})[k])), emptyLocked = want.filter(k => !held.includes(k));
     const tell = notes => { emptyLocked.forEach(k => notes.push({ w: true, s: HOLD_LABEL(k, POSM) + ' are locked but nothing is typed in that table, so it was sized as usual. Type the quantity you have, or release the lock.' })); return notes; };
     if (!held.length) return tell(recommendOnce(type, inst, fanReductionPct, filterOversizingPct, opts, null));
@@ -5123,8 +5188,11 @@ const VENT = (function () {
   function recommendOnce(type, inst, fanReductionPct, filterOversizingPct, opts, ctx) {
     const notes = [], info = s => notes.push({ w: false, s }), warn = s => notes.push({ w: true, s });
     const held = (ctx && ctx.held) || {};
-    const bd = D.barns[type]; if (!bd) return notes;
+    const bd = D.barns[barnKey(type, inst)]; if (!bd) return notes;
     const isFar = bd.type === 'far', limits = {}, goals = limitsOf(type, inst);
+    // a COMBINED barn (opts.combo, see recommendGroup): the farrowing rooms size the shared tables to the air of every area (combo.others); the wean / isolation room has none of its own (combo.shared:
+    // the farrowing rooms' tables, and which of them there are) and is rated at their pressures
+    const CB = (opts && opts.combo) || null, cbShared = CB && CB.shared ? CB.shared : null, cbOthers = CB && CB.others ? CB.others : null;
     ['airExchangeSec', 'flowMin', 'flowMax', 'airSpeed'].forEach(k => { limits[k] = (Array.isArray(goals[k]) && goals[k][0] != null && goals[k][1] != null) ? goals[k] : goals[k] === null ? null : bd.limits[k]; });   // cleared on both ends = no limit to size to
     const fanFactor = 1 - num(fanReductionPct) / 100;
     // Filter Oversizing (JEG template, default 10 %): filters, inlet filters, cool cells, shutters and soffit must beat the load by this factor
@@ -5132,6 +5200,7 @@ const VENT = (function () {
     // Farrowing: fans / inlets / inlet filters / shutters belong to one room; cool cells, the filter bank and the soffit serve the ENTIRE barn (rooms × room flow)
     const R = isFar ? Math.max(1, num(inst.building.rooms) || 1) : 1, pigL = num(inst.building.pigLength);
     const sp = {}; Object.keys(inst.sp.proposed).forEach(k => sp[k] = num(inst.sp.proposed[k]));
+    if (cbShared) Object.assign(sp, cbShared.sp);
     // POSITIVE pressure (opts.pressure, from the site): supply fans push filtered air in and the air leaves through the sidewall max vent shutters and min vent dampers. The sizer follows the
     // positive checks: inlets carry ALL the max-vent flow; cool cells, filter bank and shutters max-vent x FF; dampers min-vent x FF (a farrowing room has no damper; its shutter is held to the inlet flow);
     // no inlet filters and no soffit; the fan pressure adds the max vent shutter and the pressure held in the barn, and the min fans work against the same pressure.
@@ -5142,7 +5211,7 @@ const VENT = (function () {
     const vol = L * W * H, mid = r => r ? (r[0] + r[1]) / 2 : 0;
     const ex = inst.rows.existing || {}, pr = inst.rows.proposed || {};
     const has = (rows, k) => (rows[k] || []).some(r => r && (r.model || r.type || r.name || num(r.number) > 0 || num(r.lenFt) > 0));
-    const wants = k => has(ex, k) || has(pr, k);                       // fans + inlets are always sized; the rest only if the barn has / you started them
+    const wants = k => (cbShared && COMBO_SHARED.indexOf(k) >= 0) ? !!cbShared.has[k] : (has(ex, k) || has(pr, k));   // fans + inlets are always sized; the rest only if the barn has / you started them (a wean / isolation room: whether the farrowing rooms have it)
     // A POSITIVE barn always has cool cells (Dennis, 2026-12-01: "Do positive barns always have cool cells?" "yes"), so they are designed whether or not any pad is recorded; a negative barn gets them only when pads are recorded
     const wantsCool = POSM || wants('coolCell');
     // Only what you have picked on the Proposed side is carried into the design; installed (Existing) models are not — a remodel normally replaces them,
@@ -5160,7 +5229,7 @@ const VENT = (function () {
     const minEntered = sp.fanMin != null && isFinite(sp.fanMin) && sp.fanMin > 0;
     const spFanMin = (mMin === 'calc' || mMin === 'auto') ? (POSM ? spFan : (spMinPath > 0 ? spMinPath : spFan)) : (minEntered ? sp.fanMin : spFan);
     // the barn as computeSection reads it (the same values the results use); a locked category is measured with it too
-    const bSpec = { length: L, width: W, height: H, inventory: inv, crossVent: inst.building.crossVent || 'No', centerTunnel: inst.building.centerTunnel || 'No', fanFactor, headLoss, filterFactor: FF, openingCoeff: oc, far: isFar, rooms: R, fanMode: mFan, fanMinMode: mMin, reqs: reqsOf(inst) || undefined, pressure: POSM ? POS : NEG, barnPressure: barnP };
+    const bSpec = { length: L, width: W, height: H, inventory: inv, crossVent: inst.building.crossVent || 'No', centerTunnel: inst.building.centerTunnel || 'No', fanFactor, headLoss, filterFactor: FF, openingCoeff: oc, far: isFar, rooms: R, fanMode: mFan, fanMinMode: mMin, reqs: reqsOf(inst) || undefined, pressure: POSM ? POS : NEG, barnPressure: barnP, combo: cbShared ? { role: CB.role, shared: cbShared } : cbOthers ? { role: 'far', others: cbOthers } : undefined };
     const sumNum = (rows, f) => (rows || []).reduce((s, r) => s + (r ? num(r[f || 'number']) : 0), 0);
     const heldTotal = k => { const rows = blankRows(); rows[k] = pr[k]; return computeSection(bSpec, sp, rows, limits).totals[k] || 0; };   // what the typed rows of a locked category pass at the pressure in its box
 
@@ -5283,19 +5352,22 @@ const VENT = (function () {
       return [{ mfg: s.mfg, type: s.type, qty: String(Math.max(1, Math.ceil(ref * margin / cfmEach))), w: String(w), h: String(h) }];
     };
     const inletFilterRows = held.inletFilter ? clone(pr.inletFilter) : (!POSM && wants('inletFilter')) ? areaRows(D.inletFilters, cat.inletFilter, 'inletFilter', inletCap, 'BioCelVXLRC_MERV-16', 'inletFilter', FF) : [];
-    const filterRows = held.filter ? clone(pr.filter) : (POSM || wants('filter')) ? areaRows(D.filters, cat.filter, 'filter', fanMax * R, 'VariCelVXLRC_MERV-15', 'filter', FF) : [];
+    // the air the shared tables carry: this barn's rooms, plus the other areas' when it is the farrowing rooms of a combined barn (cbOthers); the wean / isolation room sizes none of them (cbShared)
+    const shareMax = fanMax * R + (cbOthers ? cbOthers.fanMax : 0), shareInlet = inletCap * R + (cbOthers ? cbOthers.inlet : 0);
+    const filterRows = cbShared ? [] : held.filter ? clone(pr.filter) : (POSM || wants('filter')) ? areaRows(D.filters, cat.filter, 'filter', shareMax, 'VariCelVXLRC_MERV-15', 'filter', FF) : [];
 
     // --- cool cells: cover max fan capacity (+10%); pad is 6 ft tall (JEG's C23 plans; CF's workbook examples use 5), length limited to the wall the barn has ---
     let coolRows = [], coolInfo = null;
-    if (held.coolCell) {   // locked: the pads you typed stay; the pressure they need is worked out by the caller
+    if (cbShared) { /* the wean / isolation room: the farrowing rooms' cool cells */ }
+    else if (held.coolCell) {   // locked: the pads you typed stay; the pressure they need is worked out by the caller
       coolRows = clone(pr.coolCell); const padRows = coolRows.filter(r => r && r.mfg && num(r.htFt) > 0 && num(r.lenFt) > 0), area = padRows.reduce((s, r) => s + num(r.htFt) * num(r.lenFt), 0), len = padRows.reduce((s, r) => s + num(r.lenFt), 0);
-      coolInfo = { held: true, len, ht: len > 0 ? area / len : 0, capped: false, maxLen: barnWallFt, area, faceV: area > 0 ? fanMax * R / area : 0 };
+      coolInfo = { held: true, len, ht: len > 0 ? area / len : 0, capped: false, maxLen: barnWallFt, area, faceV: area > 0 ? shareMax / area : 0 };
     } else if (wantsCool && fanMax > 0) {
       let s = pickRow('coolCell', 'name'); s = s ? { mfg: s.mfg, name: s.name } : (() => { const m = D.coolCells.Munters ? 'Munters' : Object.keys(D.coolCells)[0]; return m ? { mfg: m, name: D.coolCells[m][0].m } : null; })();   // Munters Aerotech CT (CelDek) on JEG's plans
       const c = s ? cat.coolCell.coeff(s.mfg, s.name) : null; const vel = c ? quad(c, sp.coolCell) : 0;
       if (vel > 0) {
         const maxLen = barnWallFt;                                    // sidewalls (both) for a barn; the barn's long outside wall for a farrowing building
-        const fanBarn = fanMax * R;                                   // all rooms together (R = 1 for any other barn)
+        const fanBarn = shareMax;                                     // all rooms together (R = 1 for any other barn), and every other area of a combined barn
         const padArea = Math.max(fanBarn * FF / vel, fanBarn / REC.padFaceFpm);   // the template's check (× Filter Oversizing), and never faster than the pad design velocity (OMAFRA / UGA 250–350 fpm; JEG ≈ 230)
         const ht = Math.max(4, Math.min(REC.padHeightFt, H - 2)); let len = Math.ceil(padArea / ht);   // 6 ft, as on every JEG pad; shorter only if the wall is under 8 ft
         let capped = false; if (len > maxLen) { len = Math.floor(maxLen); capped = true; }
@@ -5309,7 +5381,8 @@ const VENT = (function () {
     //     type is not carried forward — only a type you picked on the proposed side is kept. A narrow slot (7" in CF's real designs);
     //     widen it a little before running it past the eave length ---
     let soffitRows = [], soffitInfo = null;
-    if (held.soffit) soffitRows = clone(pr.soffit);   // locked: kept as typed
+    if (cbShared) { /* the wean / isolation room: the farrowing rooms' soffit */ }
+    else if (held.soffit) soffitRows = clone(pr.soffit);   // locked: kept as typed
     else if (!POSM && wants('soffit') && inletCap > 0) {
       const sfVel = 4005 * Math.sqrt(sp.soffit) * oc;
       const kinds = {}; (pr.soffit || []).forEach(r => { if (r && r.type) kinds[r.type] = 1; });
@@ -5320,7 +5393,7 @@ const VENT = (function () {
         const base = (pickRow('soffit', 'widthIn') || {}).widthIn; let widthIn = Math.min(REC.soffitMaxWidthIn, Math.max(4, num(base) || 7));
         // Purdue AE-109: soffit can never be longer than both eaves, less 6 ft per sidewall fan + 16 ft for the bank (fans wrapped onto the sidewall)
         const eave = (isFar ? Math.max(L, num(inst.building.pigLength)) : L) * 2, clear = wrapFans > 0 ? wrapFans * REC.sidewallFanClearanceFt + 16 : 0, maxLen = Math.max(0, eave - clear);
-        const soffitLoad = inletCap * R, needNfa = Math.max(soffitLoad * FF / sfVel, soffitLoad / REC.soffitNetCfmPerSqFt);                          // sq ft of net free area
+        const soffitLoad = shareInlet, needNfa = Math.max(soffitLoad * FF / sfVel, soffitLoad / REC.soffitNetCfmPerSqFt);                          // sq ft of net free area
         const need = w => Math.ceil(needNfa / ((w / 12) * nfa));
         let len = need(widthIn);
         while (len > maxLen && widthIn < REC.soffitMaxWidthIn) { widthIn++; len = need(widthIn); }
@@ -5379,7 +5452,10 @@ const VENT = (function () {
       if (unv.length) warn('Workbook curves (no published table loaded): ' + unv.map(x => x.replace(/^Fan /, '')).join(', ') + ' — ' + (unv.length > 1 ? 'their CFM comes' : 'its CFM comes') + ' from the workbook’s curve, not a published table. Confirm ' + (unv.length > 1 ? 'them' : 'it') + ' with the manufacturer (or enter a rated CFM on the row) before specifying.');
       if (beyond.length) warn('This design relies on fan numbers past the published data: ' + beyond.map(x => x.replace(/^Fan /, '')).join('; ') + '. Treat the CFM as an estimate.'); }
     if (POSM) info('Positive pressure: supply fans push filtered air in through the filter bank and cool cells; it leaves through the sidewall max vent shutters' + (isFar ? '' : ' and min vent dampers') + ' (no exhaust fans, no inlet filters, no soffit' + (isFar ? ', no min vent damper in a farrowing room' : '') + '). Sizing basis (the SD Sow Positive workbook): inlets carry all of the max-vent flow; cool cells, filter bank and max vent shutters are sized ' + Math.round((FF - 1) * 100) + '% above it' + (isFar ? ' (the cool cells and filter bank serve the whole building: ' + R + ' rooms × ' + fmt(T.fanMax) + ' CFM = ' + fmt(T.fanMax * R) + ' CFM; the shutter is sized to the inlet flow)' : '; the min vent dampers ' + Math.round((FF - 1) * 100) + '% above the min-vent flow (' + damperNum + ' × ' + (damperRows[0] ? damperRows[0].lenFt + ' ft × ' + damperRows[0].widthIn + ' in.' : '') + ')') + '.');
+    else if (cbShared) info('Sizing basis (JEG’s current workbook): inlet filters and shutters are each sized ' + Math.round((FF - 1) * 100) + '% above the flow they serve (the Filter Oversizing setting).');
     else info('Sizing basis (JEG’s current workbook): inlet filters, cool cells, filters, shutters and soffit are each sized ' + Math.round((FF - 1) * 100) + '% above the flow they serve (the Filter Oversizing setting)' + (isFar ? '; the cool cells, filter bank and soffit serve the whole building: ' + R + ' rooms × ' + fmt(T.fanMax) + ' CFM = ' + fmt(T.fanMax * R) + ' CFM' : '') + '.');
+    if (cbOthers && (cbOthers.areas || []).length) info('Combined barn: the ' + (POSM ? 'cool cells and filter bank' : 'cool cells, filter bank and soffit') + ' are shared by ' + comboNames(['far'].concat(cbOthers.areas)) + ', so they are sized to the air of ' + comboAllOf(['far'].concat(cbOthers.areas)) + ' added up: ' + fmt(shareMax) + ' CFM at max ventilation (the farrowing rooms ' + fmt(T.fanMax * R) + ' + ' + (cbOthers.areas.length > 1 ? 'the other two areas ' : comboNames(cbOthers.areas) + ' ') + fmt(cbOthers.fanMax) + ')' + (POSM ? '' : ' and ' + fmt(T.fanMin * R + cbOthers.fanMin) + ' CFM at min ventilation') + '.');
+    else if (cbShared) info('Combined barn: the ' + (POSM ? 'cool cells and filter bank' : 'cool cells, filter bank and soffit') + ' are the farrowing rooms’ (entered once, on the Farrowing rooms tab), so the fans here are rated at the pressure that shared air path adds up to. This room sizes its own fans, inlets' + (POSM ? '' : ', inlet filters') + ' and shutters.');
     info('Equipment: ' + (mine.length || pickRow('inlet', 'model') || pickRow('coolCell', 'name') ? 'what you picked on the Proposed side is kept; the rest is' : 'everything is') + ' JEG’s standard — Munters Vortex (' + (isFar ? 'rooms may also use PigTek Hero HO' : '24″ min-stage, 36–55″ tunnel') + '), DoubleL RD2400 ceiling inlets, Munters Aerotech CT pads, VariCel VXL MERV-15 filters' + (POSM ? '' : ', bird-screen soffit') + '. Installed models are not carried over; pick a model on the Proposed side and re-run to use something else.');
     const inPer = Math.ceil(inletQty / inletRowsN);
     if (held.inlet) info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' as typed (locked) = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity).');
@@ -5410,7 +5486,7 @@ const VENT = (function () {
       else info('Wall space: ' + parts + ' — the filter bank runs outside the cool cell, so the longer one sets the wall needed: ≈' + Math.round(used) + ' ft, ' + Math.round(pct) + '% of the ~' + Math.round(wall) + ' ft of ' + (isFar || endWall ? 'wall' : 'sidewall') + (!isFar ? ' (CF’s Gestation example uses about half; JEG’s 540 ft C23 remodel about three-quarters)' : '') + '.');
       if (fr0 && coolInfo) {   // filter face area vs pad face area: JEG's C23 and M1 plans run 1.5×, CF's workbook Gestation 1.9× (filters ~160 fpm, pads ~230–280)
         const fArea = num(fr0.qty) * num(fr0.w) * num(fr0.h) / 144, ratio = fArea / (coolInfo.len * coolInfo.ht);
-        if (ratio < 1.0) warn('The filter bank is only ' + ratio.toFixed(1) + '× the pad face area — the filters would run about ' + Math.round(fanMax * R / fArea) + ' fpm at max flow. JEG’s plans run about 160 fpm through the filters and 1.5–1.9× the pad area.');
+        if (ratio < 1.0) warn('The filter bank is only ' + ratio.toFixed(1) + '× the pad face area — the filters would run about ' + Math.round(shareMax / fArea) + ' fpm at max flow. JEG’s plans run about 160 fpm through the filters and 1.5–1.9× the pad area.');
       }
     }
     // fan wall: rough openings across the end wall; what doesn't fit wraps onto the sidewalls (OMAFRA allows it)
@@ -5439,6 +5515,41 @@ const VENT = (function () {
     });
     notes.sort((a, b) => (a.w ? 1 : 0) - (b.w ? 1 : 0));   // what it did first, then what didn't fit
     return notes;
+  }
+  /* ---- Recommend sizing for a COMBINED barn (see COMBO): the three areas are sized together, whichever tab the button is pressed on. The farrowing rooms go first, because the shared tables decide the
+         pressure every area's fans are rated at (which of them there are, and their static pressures); then the wean and isolation rooms, each for its own fans, inlets, inlet filters and shutters at those
+         pressures; then the farrowing rooms again, with the air of the other two areas known, so the cool cells, filter bank and soffit carry all three. A locked shared table changes its pressure, which
+         moves the other areas' fans: the areas and the farrowing rooms are then done again (until the pressure stops moving, at most COMBO_ROUNDS rounds). Returns the notes, each beginning with the area it belongs to. ---- */
+  function recommendGroup(config, inst) {
+    const g = comboGroup(config, inst); if (!g || !g.far) return [];
+    const posm = pressureOf(config, 'proposed') === POS, area = ['wean', 'iso'].filter(r => g[r]);
+    const optsOf = (a, combo) => ({ headLoss: hlOf(config, a), openingCoeff: ocOf(config, a), pressure: pressureOf(config, 'proposed'), barnPressure: bpOf(config, a), combo });
+    const run = (a, combo) => recommendProposed(COMBO, a, frOf(config, a), foOf(config, a), optsOf(a, combo));
+    const totals = a => { const q = scenarioInputs(config, a, 'proposed'); return computeSection(q.b, q.sp, a.rows.proposed, limitsOf(COMBO, a)).totals; };
+    const othersNow = () => { const o = { fanMax: 0, fanMin: 0, inlet: 0, areas: area.slice() }; area.forEach(r => { const t = totals(g[r]); o.fanMax += t.fanMax; o.fanMin += t.fanMin; o.inlet += t.inlet; }); return o; };
+    const sharedNow = () => { const s = comboShared(g.far, 'proposed'); s.has = {}; COMBO_SHARED.forEach(k => { s.has[k] = hasEquip(g.far.rows.proposed[k]); }); return s; };
+    const spKey = () => COMBO_SHARED.map(k => num(g.far.sp.proposed[k])).join();
+    // what the user entered (or locked) on each area: every repeat pass starts from that, not from the equipment the pass before made (which would then read as "what you picked")
+    const orig = new Map(), keep = a => orig.set(a, clone(a.rows.proposed)), back = a => { const o = orig.get(a); Object.keys(o).forEach(k => { a.rows.proposed[k] = clone(o[k]); }); };
+    keep(g.far); area.forEach(r => keep(g[r]));
+    // With a locked shared table the pressure and the other areas' fans feed each other, and because fans come in whole units the loop can bounce between two answers instead of settling. Each round is
+    // remembered, and if the last one leaves the shared tables short of the air while an earlier round did not, that earlier round is the answer.
+    const members = [g.far].concat(area.map(r => g[r]));
+    const headShort = () => { const q = scenarioInputs(config, g.far, 'proposed'), r = computeSection(q.b, q.sp, g.far.rows.proposed, limitsOf(COMBO, g.far)); return COMBO_SHARED.some(k => { const c = r.checks[k]; return !!c && c.cap > 0 && c.ref > 0 && !c.ok; }); };
+    const take = () => ({ rows: members.map(a => clone(a.rows.proposed)), sp: members.map(a => clone(a.sp.proposed)), nHead, nArea: Object.assign({}, nArea), short: headShort() });
+    const put = st => { members.forEach((a, i) => { Object.keys(st.rows[i]).forEach(k => { a.rows.proposed[k] = clone(st.rows[i][k]); }); Object.keys(st.sp[i]).forEach(k => { a.sp.proposed[k] = st.sp[i][k]; }); }); nHead = st.nHead; nArea = st.nArea; };
+    let nHead = [], nArea = {}, last = null, lastOk = null;
+    nHead = run(g.far, { role: 'far', others: othersNow() });
+    for (let round = 0; round < COMBO_ROUNDS; round++) {
+      const before = spKey();
+      area.forEach(r => { if (round) back(g[r]); nArea[r] = run(g[r], { role: r, shared: sharedNow() }); });
+      const oth = othersNow(); back(g.far); nHead = run(g.far, { role: 'far', others: oth });   // the other areas' air as they are rated NOW (with the shared tables as they stand), then the farrowing rooms start again from what the user entered
+      last = take(); if (!last.short) lastOk = last;
+      if (spKey() === before) break;
+    }
+    if (last && last.short && lastOk) put(lastOk);
+    const tag = (r, ns) => ns.map(n => ({ w: n.w, s: COMBO_LABEL[r] + ': ' + n.s }));
+    return tag('far', nHead).concat(area.reduce((a, r) => a.concat(tag(r, nArea[r] || [])), []));
   }
   /* ---- the summary report: plain words and charts instead of tables ----
      renderReport(container, config, meta) with meta.style === 'summary' draws this (a one-page summary of every barn, then one page per barn with goal bars and part-size bars, then the signature block); meta.style === 'full' is the same followed by the old tables as "Technical details"; no style is the old tables, exactly as before.
@@ -5482,7 +5593,7 @@ const VENT = (function () {
       const parts = [];
       CHECK_ROWS.forEach(([k]) => { const items = scn.filter(s => s.res.checks[k]).map(s => { const c = s.res.checks[k]; return { key: s.key, cap: c.cap, ref: c.ref, pct: c.ref > 0 ? c.cap / c.ref : null, ok: !!c.ok, none: !(c.cap > 0), typed: !!c.typed }; });
         if (!items.length || items.every(i => i.none)) return; parts.push({ k, label: k === 'shutter' ? shutterName(scn.map(s => s.mode)) : PART_NAMES[k], items }); });   // a part nothing is recorded for on any side is left out
-      out.barns.push({ type, name: inst.name, title: type + ' — ' + inst.name, isFar, rooms, scn, goals, parts, repairs: meta.hideExisting ? 0 : countRepairs(inst),
+      out.barns.push({ type, name: dname(inst), title: type + ' — ' + dname(inst), isFar, rooms, scn, goals, parts, repairs: meta.hideExisting ? 0 : countRepairs(inst),
         build: { l: num(inst.building.length), w: num(inst.building.width), h: num(inst.building.height), inv: num(inst.building.inventory) } });
     }));
     return out;
@@ -5688,7 +5799,7 @@ const VENT = (function () {
       const isFar = inst.type === 'far', rooms = num(inst.building.rooms) || 1;
       const ex = evalScenario(config, type, inst, 'existing'), pr = evalScenario(config, type, inst, 'proposed');
       const bl = num(inst.building.length), bw = num(inst.building.width), bh = num(inst.building.height), bi = num(inst.building.inventory);
-      h += '<div class="pbarn"><h2>' + esc(type) + ' — ' + esc(inst.name) + (isFar ? ' <span class="pbadge">per room</span>' : '') + '</h2>';
+      h += '<div class="pbarn"><h2>' + esc(type) + ' — ' + esc(dname(inst)) + (isFar ? ' <span class="pbadge">per room</span>' : '') + '</h2>';
       h += '<p class="pbuild">' + (isFar ? 'Room ' : '') + fmt(bl, 1) + ' × ' + fmt(bw, 1) + ' × ' + fmt(bh, 1) + ' ft &middot; ' + fmt(bi) + (isFar ? ' head/room &middot; ' + fmt(rooms) + ' rooms' : ' head') + ' &middot; Cross vent: ' + (inst.building.crossVent || 'No') + ' &middot; Center tunnel: ' + (inst.building.centerTunnel || 'No') + (perBarnFactor ? ' &middot; Fan reduction: ' + frOf(config, inst) + '% (fan factor ' + fmt(1 - frOf(config, inst) / 100, 2) + ') &middot; Head loss: ' + fmt(hlOf(config, inst), 3) + ' in/100 ft &middot; Opening coeff.: ' + fmt(ocOf(config, inst), 2) : '') + '</p>';
       showEx = !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0)));   // hideExisting: a proposed site made in the app has no Existing side at all
       const aEx = assess(ex), aPr = assess(pr);
@@ -5751,7 +5862,7 @@ const VENT = (function () {
       barns.push({ type, inst, isFar, rooms, ex, pr, aEx: assess(ex), aPr: assess(pr), showEx: !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0))) });   // the report's rule: a design with nothing installed drops "As installed"
     }));
     const scen = b => (b.showEx ? [['As installed', b.ex, b.aEx, exLang, 'existing']] : []).concat([['Proposed', b.pr, b.aPr, prLang, 'proposed']]);
-    const barnLabel = b => b.type + ' — ' + b.inst.name + (b.isFar ? ' (per room)' : '');
+    const barnLabel = b => b.type + ' — ' + dname(b.inst) + (b.isFar ? ' (per room)' : '');
 
     // ---- Summary sheet ----
     const sum = [];
@@ -5857,7 +5968,7 @@ const VENT = (function () {
       const rq = reqsOf(inst); if (rq) CHECK_ROWS.forEach(([k, l]) => { if (!rq[k] || !sections.some(([nm, res]) => res.checks[k])) return; A('Required CFM: ' + (k === 'shutter' ? shutterName(sections.map(x => x[1].mode)) + ' Area' : l), res => res.checks[k] ? ({ num: R(rq[k], 0), note: 'typed' }) : ({ text: '—' })); });
       [['unverified', 'Workbook curves (no published table loaded)'], ['blocked', 'No usable curve: rated CFM needed'], ['beyond', 'Beyond published data'], ['rated', 'Inlets scaled from one published rating (square-root rule)'], ['override', 'Rated CFM override']]
         .forEach(([k, l]) => { if (sections.some(([nm, res]) => res.flags[k].length)) A(l, res => ({ text: res.flags[k].length ? res.flags[k].join('\n') : '—' })); });
-      sheets.push({ name: b.type + ' - ' + b.inst.name, cols: [38, 26, 24, 40, 24, 14, 14, 14, 14, 16, 52], rows });
+      sheets.push({ name: b.type + ' - ' + dname(b.inst), cols: [38, 26, 24, 40, 24, 14, 14, 14, 14, 16, 52], rows });
     });
     const safe = String(project).replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'Site';
     return { filename: 'Ventilation - ' + safe + '.xlsx', sheets };
@@ -5925,6 +6036,8 @@ const VENT = (function () {
   /* ---- calculation (building.length/width/height/inventory are room dims for Farrowing) ---- */
   function computeSection(b, sp, rows, limits) {
     const out = { rows: {}, totals: {}, warnings: [], flags: { unverified: [], blocked: [], beyond: [], rated: [], override: [] } };
+    // the wean / isolation room of a combined barn: its cool cells, filter bank and soffit ARE the farrowing rooms' tables (b.combo.shared), so it is rated at the same air path
+    if (b.combo && b.combo.shared) { rows = Object.assign({}, rows, b.combo.shared.rows); sp = Object.assign({}, sp, b.combo.shared.sp); }
     const oc = okOC(b.openingCoeff) ? +b.openingCoeff : OC_DEFAULT;
     const lbl = (mfg, model) => [mfg, model].filter(Boolean).join(' '), flag = (kind, text) => { if (out.flags[kind].indexOf(text) < 0) out.flags[kind].push(text); };
     const trim = x => String(+(+x).toFixed(3)), pin = x => { const t = +(+x).toFixed(3); return t.toFixed(Math.max(2, (String(t).split('.')[1] || '').length)); };   // pin: 0.2 -> "0.20"
@@ -6021,6 +6134,14 @@ const VENT = (function () {
       : b.far
       ? { inlet: suff(T.inlet, T.fanMin), inletFilter: suff(T.inletFilter, T.inlet * FF), coolCell: suff(T.coolCell, T.fanMax * R * FF), filter: suff(T.filter, T.fanMax * R * FF), soffit: suff(T.soffit, T.fanMin * R), shutter: suff(T.shutter, T.inlet * FF) }
       : { inlet: suff(T.inlet, T.fanMin), inletFilter: suff(T.inletFilter, T.inlet * FF), coolCell: suff(T.coolCell, T.fanMax * FF), filter: suff(T.filter, T.fanMax * FF), soffit: suff(T.soffit, T.inlet * FF), shutter: suff(T.shutter, T.fanMax * FF) };
+    // A COMBINED barn (see COMBO): the shared tables carry the air of all three areas. The farrowing rooms' cool cells and filter bank are held to every area's max-vent flow x FF added up (its own rooms
+    // count R times) and its soffit to every area's min-vent flow added up; the wean and isolation rooms do not judge the shared tables at all (the farrowing rooms do).
+    if (b.combo && b.combo.shared) COMBO_SHARED.forEach(k => { delete out.checks[k]; });
+    else if (b.combo && b.combo.others) {
+      const sumMax = T.fanMax * R + b.combo.others.fanMax, sumMin = T.fanMin * R + b.combo.others.fanMin;
+      out.checks.coolCell = suff(T.coolCell, sumMax * FF); out.checks.filter = suff(T.filter, sumMax * FF); if (out.checks.soffit) out.checks.soffit = suff(T.soffit, sumMin);
+      out.group = { max: sumMax, min: sumMin, areas: ['far'].concat(b.combo.others.areas || []) };
+    }
     // a required CFM typed for a check replaces the number worked out above ({ calc } keeps that one so the screen can show it)
     if (b.reqs) Object.keys(b.reqs).forEach(k => { const c = out.checks[k]; if (c && b.reqs[k] > 0) out.checks[k] = Object.assign(suff(c.cap, b.reqs[k]), { typed: true, calc: c.ref }); });
     const range = (v, lim) => !lim ? { label: 'no limit', s: 'na' } : v == null ? { label: '—', s: 'na' } : (lim[0] != null && v < lim[0]) ? { label: 'Too Low', s: 'low' } : (lim[1] != null && v > lim[1]) ? { label: 'Too High', s: 'high' } : { label: 'Within Range', s: 'ok' };
@@ -6086,9 +6207,13 @@ const VENT = (function () {
     root.classList.add('vent-app', 'layout-' + layout);
 
     const STATE = { fanReductionPct: D.farmWide.fanReductionPct, headLoss: D.farmWide.headLoss, filterOversizingPct: D.farmWide.filterOversizingPct, openingCoeff: OC_DEFAULT, types: types.slice(), instances: {}, activeType: types[0], idx: {} };
-    const makeInstance = (barnName, name) => makeBlankInstance(barnName, name);   // new barns start blank
+    const makeInstance = (barnName, name) => makeBlanks(barnName, name);   // new barns start blank (a combined barn is three linked areas)
     const nextName = type => { let mx = 0; (STATE.instances[type] || []).forEach(b => { const m = /(\d+)\s*$/.exec(b.name || ''); if (m) mx = Math.max(mx, +m[1]); }); return 'Barn ' + (mx + 1); };
-    function initInstances(empty) { STATE.instances = {}; STATE.idx = {}; STATE.types.forEach(t => { STATE.instances[t] = empty ? [] : [makeSampleInstance(t, 'Barn 1')]; STATE.idx[t] = 0; }); STATE.activeType = STATE.types[0]; }
+    function initInstances(empty) { STATE.instances = {}; STATE.idx = {}; STATE.types.forEach(t => { STATE.instances[t] = (empty || t === COMBO) ? [] : [makeSampleInstance(t, 'Barn 1')]; STATE.idx[t] = 0; }); STATE.activeType = STATE.types[0]; }
+    // a combined barn is listed once (its farrowing rooms stand for it); its wean and isolation rooms are the areas inside it
+    const isArea = inst => { const c = comboOf(inst); return !!c && c.role !== 'far'; };
+    const sameGroup = (a, b) => { const x = comboOf(a), y = comboOf(b); return !!x && !!y && x.id === y.id; };
+    const barnsIn = t => (STATE.instances[t] || []).filter(x => !isArea(x));
     initInstances(opts.startEmpty === true);
 
     // kind / pressure / barnPressure are written only when a site has them (a plain sow, negative / negative site saves exactly what it always did)
@@ -6171,7 +6296,7 @@ const VENT = (function () {
     function setFF(v) { if (ffv) ffv.textContent = v; }
     // per-barn version of the Farm-Wide box: rebuilt with each barn, edits go on that barn only
     function buildFactorPanel(inst) {
-      const p = $('section', 'panel farmwide barn-factor'); p.appendChild($('h2', 'panel-h', 'Fan Factor — ' + STATE.activeType + (manage ? ' · ' + inst.name : '')));
+      const p = $('section', 'panel farmwide barn-factor'); p.appendChild($('h2', 'panel-h', 'Fan Factor — ' + STATE.activeType + (manage ? ' · ' + dname(inst) : '')));
       const g = $('div', 'building-grid');
       const mk = (label, unit, val, on) => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', label)); const i = $('input'); i.type = 'number'; i.step = 'any'; i.value = val; i.addEventListener('input', () => { on(i.value); schedule(); }); const ig = $('div', 'ig'); ig.appendChild(i); if (unit) ig.appendChild($('span', 'unit', unit)); w.appendChild(ig); return w; };
       g.appendChild(mk('Fan Reduction', '%', rawFR(inst), v => inst.fanReductionPct = v));
@@ -6195,30 +6320,42 @@ const VENT = (function () {
       STATE.types.forEach(t => {
         const b = $('button', 'barn-tab' + (t === STATE.activeType ? ' active' : '')); b.dataset.type = t;
         b.appendChild(document.createTextNode(t));
-        if (manage) b.appendChild($('span', 'tcount', String((STATE.instances[t] || []).length)));
+        if (manage) b.appendChild($('span', 'tcount', String(barnsIn(t).length)));
         b.addEventListener('click', () => { if (t === STATE.activeType) return; STATE.activeType = t; if (STATE.idx[t] == null) STATE.idx[t] = 0; renderTypeTabs(); renderInstanceBar(); buildBarn(); });
         typeTabs.appendChild(b);
       });
+      // a site that was made before Combined barns existed has no Combined tab: one click adds it (with its first combined barn)
+      if (barnCrud && STATE.kind !== 'finishing' && STATE.types.indexOf(COMBO) < 0) {
+        const add = $('button', 'barn-tab barn-tab-add', '+ Combined barn'); add.type = 'button'; add.title = 'Add a farrowing barn, with the wean room and isolation room that share its hallway if it has them';
+        add.addEventListener('click', () => { STATE.types.push(COMBO); STATE.instances[COMBO] = makeBlanks(COMBO, 'Barn 1'); STATE.idx[COMBO] = 0; STATE.activeType = COMBO; renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); });
+        typeTabs.appendChild(add);
+      }
     }
     function renderInstanceBar() {
       if (!manage) return;
       instBar.innerHTML = '';
       const t = STATE.activeType; const arr = STATE.instances[t] || [];
       const pills = $('div', 'inst-pills');
-      arr.forEach((inst, i) => { const p = $('button', 'inst-pill' + (i === STATE.idx[t] ? ' active' : ''), inst.name); p.addEventListener('click', () => { STATE.idx[t] = i; renderInstanceBar(); buildBarn(); }); pills.appendChild(p); });
+      arr.forEach((inst, i) => { if (isArea(inst)) return; const p = $('button', 'inst-pill' + (i === STATE.idx[t] || sameGroup(inst, arr[STATE.idx[t]]) ? ' active' : ''), inst.name); p.addEventListener('click', () => { STATE.idx[t] = i; renderInstanceBar(); buildBarn(); }); pills.appendChild(p); });
       if (barnCrud) { const add = $('button', 'inst-pill inst-add', '+ Add ' + t + ' barn'); add.addEventListener('click', () => addInstance(t)); pills.appendChild(add); }
       instBar.appendChild(pills);
+      // a combined barn: switch between its rooms (the farrowing rooms, and a wean room and an isolation room if the building has them: they share the cool cells, filter bank and soffit, which are entered on the farrowing rooms)
+      { const cur = getActive(), grp = cur && comboGroup(STATE, cur);
+        if (grp) { const areas = $('div', 'area-tabs'); areas.appendChild($('span', 'area-lbl', 'Area of this combined barn:'));
+          COMBO_ROLES.forEach(role => { const x = grp[role]; if (!x) return; const bt = $('button', 'area-tab' + (x === cur ? ' active' : ''), COMBO_LABEL[role]); bt.type = 'button'; bt.dataset.role = role; bt.addEventListener('click', () => { if (x === cur) return; STATE.idx[t] = arr.indexOf(x); renderInstanceBar(); buildBarn(); }); areas.appendChild(bt); });
+          ['wean', 'iso'].filter(r => !grp[r]).forEach(role => { const ab = $('button', 'area-add', '+ ' + COMBO_LABEL[role]); ab.type = 'button'; ab.dataset.role = role; ab.title = 'This building has a ' + COMBO_LABEL[role].toLowerCase() + ': it opens onto the same hallway as the farrowing rooms (so it shares their cool cells and filter bank) but has its own fans and ceiling inlets'; ab.addEventListener('click', () => { const a = comboAddArea(STATE, cur, role); if (!a) return; STATE.idx[t] = arr.indexOf(a); renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); }); areas.appendChild(ab); });
+          instBar.appendChild(areas); } }
       if (barnCrud && arr.length) {
         const tools = $('div', 'inst-tools');
         const nm = $('input', 'nm'); nm.value = getActive().name; nm.title = 'Rename this barn';
-        nm.addEventListener('input', () => { getActive().name = nm.value; const ap = pills.querySelectorAll('.inst-pill')[STATE.idx[t]]; if (ap) ap.firstChild.textContent = nm.value; renderTypeTabs(); persist(); });
+        nm.addEventListener('input', () => { const cur = getActive(), grp = comboGroup(STATE, cur); (grp ? COMBO_ROLES.map(r => grp[r]).filter(Boolean) : [cur]).forEach(x => { x.name = nm.value; }); const ap = pills.querySelector('.inst-pill.active'); if (ap) ap.textContent = nm.value; renderTypeTabs(); persist(); });
         const dup = $('button', 'btn', '⧉ Duplicate'); dup.addEventListener('click', duplicateActive);
         const del = $('button', 'btn danger', '🗑 Delete'); del.addEventListener('click', deleteActive);
         tools.appendChild(nm);
         // copy the equipment list from another barn (saves re-entering identical barns)
         const hasEq = bi => CAT_ORDER.some(ck => (bi.rows.existing[ck] || []).some(r => r && (r.model || r.type || r.name || num(r.number) > 0)));
         const others = [];
-        STATE.types.forEach(tt => (STATE.instances[tt] || []).forEach(bi => { if (bi !== getActive() && hasEq(bi)) others.push({ inst: bi, label: tt + ' · ' + bi.name }); }));
+        STATE.types.forEach(tt => (STATE.instances[tt] || []).forEach(bi => { if (bi !== getActive() && hasEq(bi)) others.push({ inst: bi, label: tt + ' · ' + dname(bi) }); }));
         if (others.length) {
           const cp = $('select', 'nm copy-sel'); cp.title = 'Copy the building size + equipment list from another barn';
           const o0 = $('option', null, '⧉ Copy barn setup from…'); o0.value = ''; cp.appendChild(o0);
@@ -6229,9 +6366,22 @@ const VENT = (function () {
         tools.appendChild(dup); tools.appendChild(del); instBar.appendChild(tools);
       }
     }
-    function addInstance(t) { const arr = STATE.instances[t] || (STATE.instances[t] = []); arr.push(makeInstance(t, nextName(t))); STATE.activeType = t; STATE.idx[t] = arr.length - 1; renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); }
-    function duplicateActive() { const t = STATE.activeType, arr = STATE.instances[t], cur = getActive(); if (!cur) return; const c = clone(cur); c.name = cur.name + ' copy'; arr.splice(STATE.idx[t] + 1, 0, c); STATE.idx[t]++; renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); }
-    function deleteActive() { const t = STATE.activeType, arr = STATE.instances[t], cur = getActive(); if (!cur) return; if (!confirm('Delete "' + cur.name + '"?')) return; arr.splice(STATE.idx[t], 1); STATE.idx[t] = Math.max(0, Math.min(STATE.idx[t], arr.length - 1)); renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); }
+    function addInstance(t) { const arr = STATE.instances[t] || (STATE.instances[t] = []), start = arr.length; makeInstance(t, nextName(t)).forEach(x => arr.push(x)); STATE.activeType = t; STATE.idx[t] = start; renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); }
+    // a combined barn is duplicated and deleted whole (its three areas together), whichever area is showing
+    const groupList = cur => { const g = comboGroup(STATE, cur); return g ? COMBO_ROLES.map(r => g[r]).filter(Boolean) : [cur]; };
+    function duplicateActive() {
+      const t = STATE.activeType, arr = STATE.instances[t], cur = getActive(); if (!cur) return;
+      const list = groupList(cur), id = newComboId(), copies = list.map(x => { const c = clone(x); c.name = cur.name + ' copy'; if (comboOf(c)) c.combo.id = id; return c; });
+      const at = Math.max.apply(null, list.map(x => arr.indexOf(x))); arr.splice.apply(arr, [at + 1, 0].concat(copies)); STATE.idx[t] = at + 1;
+      renderTypeTabs(); renderInstanceBar(); buildBarn(); persist();
+    }
+    function deleteActive() {
+      const t = STATE.activeType, arr = STATE.instances[t], cur = getActive(); if (!cur) return; if (!confirm('Delete "' + cur.name + '"' + (comboOf(cur) ? ' (' + comboNames(COMBO_ROLES.filter(r => comboGroup(STATE, cur)[r])) + ')' : '') + '?')) return;
+      const gone = groupList(cur), first = Math.min.apply(null, gone.map(x => arr.indexOf(x)));
+      for (let i = arr.length - 1; i >= 0; i--) if (gone.indexOf(arr[i]) >= 0) arr.splice(i, 1);
+      let at = Math.max(0, Math.min(first, arr.length - 1)); while (at > 0 && isArea(arr[at])) at--;   // land on a barn, not on an area inside one
+      STATE.idx[t] = at; renderTypeTabs(); renderInstanceBar(); buildBarn(); persist();
+    }
     function exportConfig() {
       const snap = snapshot();
       resolveAllPhotos(snap, map => {   // inline photo data so the exported file is portable across devices
@@ -6259,8 +6409,9 @@ const VENT = (function () {
     function resetConfig() { if (!confirm('Clear this project — remove all barns and start over? This cannot be undone.')) return; STATE.fanReductionPct = D.farmWide.fanReductionPct; STATE.headLoss = D.farmWide.headLoss; STATE.filterOversizingPct = D.farmWide.filterOversizingPct; STATE.openingCoeff = OC_DEFAULT; STATE.types = types.slice(); initInstances(true); fwReflect(); renderTypeTabs(); renderInstanceBar(); buildBarn(); }
     function doRecommend() {
       const inst = getActive(); if (!inst) return;
-      if (!(num(inst.building.length) > 0 && num(inst.building.width) > 0 && num(inst.building.height) > 0 && num(inst.building.inventory) > 0)) { alert('Enter the building size and inventory first so the recommendation can size the equipment.'); return; }
-      const notes = recommendProposed(STATE.activeType, inst, frOf(STATE, inst), foOf(STATE, inst), { headLoss: hlOf(STATE, inst), openingCoeff: ocOf(STATE, inst), pressure: pressureOf(STATE, 'proposed'), barnPressure: bpOf(STATE, inst) });
+      const grp = comboGroup(STATE, inst), sizeOf = comboOf(inst) && grp && grp.far ? grp.far : inst;   // a combined barn is sized from its farrowing rooms (every area is sized, whichever tab is showing)
+      if (!(num(sizeOf.building.length) > 0 && num(sizeOf.building.width) > 0 && num(sizeOf.building.height) > 0 && num(sizeOf.building.inventory) > 0)) { alert('Enter the building size and inventory first so the recommendation can size the equipment.' + (sizeOf !== inst ? ' (A combined barn is sized from the Farrowing rooms tab.)' : '')); return; }
+      const notes = grp ? recommendGroup(STATE, inst) : recommendProposed(STATE.activeType, inst, frOf(STATE, inst), foOf(STATE, inst), { headLoss: hlOf(STATE, inst), openingCoeff: ocOf(STATE, inst), pressure: pressureOf(STATE, 'proposed'), barnPressure: bpOf(STATE, inst) });
       buildBarn(); persist();
       showRecNotes(notes);
     }
@@ -6283,11 +6434,12 @@ const VENT = (function () {
       if (!inst) { setFF((1 - num(STATE.fanReductionPct) / 100).toFixed(2)); const e = $('div', 'empty-barn'); e.appendChild($('p', null, 'No ' + STATE.activeType + ' barns ' + (barnCrud ? 'yet.' : 'recorded.'))); if (barnCrud) { const a = $('button', 'btn', '+ Add ' + STATE.activeType + ' barn'); a.addEventListener('click', () => addInstance(STATE.activeType)); e.appendChild(a); } host.appendChild(e); return; }
       const isFar = inst.type === 'far';
       const bp = $('section', 'panel building-panel' + (buildingLocked ? ' locked' : ''));
-      bp.appendChild($('h2', 'panel-h', 'Building — ' + STATE.activeType + (manage ? ' · ' + inst.name : '') + (isFar ? '  (per-room basis)' : '')));
+      bp.appendChild($('h2', 'panel-h', 'Building — ' + STATE.activeType + (manage ? ' · ' + dname(inst) : '') + (isFar ? '  (per-room basis)' : '')));
       const bg = $('div', 'building-grid');
       BUILDING_FIELDS[inst.type].forEach(f => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', f.label)); const i = $('input'); i.type = 'number'; i.step = 'any'; i.value = inst.building[f.k]; if (buildingLocked) i.disabled = true; else i.addEventListener('input', () => { inst.building[f.k] = i.value; schedule(); }); const ig = $('div', 'ig'); ig.appendChild(i); if (f.unit) ig.appendChild($('span', 'unit', f.unit)); w.appendChild(ig); bg.appendChild(w); });
       [['crossVent', 'Cross Vent'], ['centerTunnel', 'Center Tunnel']].forEach(([k, label]) => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', label)); const s = $('select'); ['No', 'Yes'].forEach(v => { const o = $('option', null, v); o.value = v; if ((inst.building[k] || 'No') === v) o.selected = true; s.appendChild(o); }); if (buildingLocked) s.disabled = true; else s.addEventListener('change', () => { inst.building[k] = s.value; schedule(); }); const ig = $('div', 'ig'); ig.appendChild(s); w.appendChild(ig); bg.appendChild(w); });
       bp.appendChild(bg); host.appendChild(bp);
+      if (comboOf(inst)) host.appendChild(buildComboNote(inst));
       if (perBarn) host.appendChild(buildFactorPanel(inst));
       if (perBarn) host.appendChild(buildTargetsPanel(inst, isFar));
       const statusBanner = $('div', 'barn-status'); host.appendChild(statusBanner); RES.__status = statusBanner;
@@ -6295,10 +6447,32 @@ const VENT = (function () {
       render();
     }
 
+    // The note at the top of every area of a combined barn: what is shared and where it is entered
+    function buildComboNote(inst) {
+      const c = comboOf(inst), g = comboGroup(STATE, inst) || {}, present = COMBO_ROLES.filter(r => g[r]), p = $('section', 'panel combo-note'), allPos = scenarios.every(sc => pressureOf(STATE, sc) === POS), shared = allPos ? 'cool cells and filter bank' : 'cool cells, filter bank and soffit';
+      const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+      p.appendChild($('h2', 'panel-h', 'Combined barn · ' + COMBO_LABEL[c.role]));
+      const txt = c.role === 'far'
+        ? (present.length > 1
+          ? cap(comboNames(present)) + ' open onto the same hallway, so they share the ' + shared + '. Enter them here, on the Farrowing rooms tab: they are checked against the air of ' + comboAllOf(present) + ' added up, and the other room' + (present.length > 2 ? 's show' : ' shows') + ' them and ' + (present.length > 2 ? 'are' : 'is') + ' rated at the same pressure. Each room has its own fans and ceiling inlets.'
+          : 'This barn has only its farrowing rooms so far. A farrowing building sometimes also has a wean room, an isolation room or both: they open onto the same hallway as the farrowing rooms, so they share the ' + shared + ', but each has its own fans (on the wall opposite the hallway) and its own ceiling inlets. If this building has one, add it with the buttons above.')
+        : 'This room opens onto the same hallway as the farrowing rooms, so it shares the ' + shared + '. They are entered once, on the Farrowing rooms tab, and are shown here as they are (nothing to type). This room has its own fans, inlets' + (allPos ? '' : ', inlet filters') + ' and shutters' + (allPos ? ' and dampers' : '') + '.';
+      p.appendChild($('p', 'cn-text', txt));
+      if (c.role !== 'far') {   // a wean / isolation room the building does not have (after all)
+        const rm = $('button', 'btn danger cn-remove', 'Remove this room'); rm.type = 'button'; rm.title = 'This building has no ' + COMBO_LABEL[c.role].toLowerCase() + ': take it out (what was entered for it is deleted)';
+        rm.addEventListener('click', () => {
+          if (!confirm('Remove the ' + COMBO_LABEL[c.role].toLowerCase() + ' from "' + inst.name + '"? Everything entered for it is deleted.')) return;
+          const t = STATE.activeType, head = g.far; comboRemoveArea(STATE, inst, c.role); STATE.idx[t] = Math.max(0, STATE.instances[t].indexOf(head));
+          renderTypeTabs(); renderInstanceBar(); buildBarn(); persist();
+        });
+        p.appendChild(rm);
+      }
+      return p;
+    }
     // The Targets panel of one barn: a goal (low, high) for every box of the Results section, and a required CFM for each Sufficient / Insufficient check. It writes inst.targets / inst.reqs
     // (only what differs from the template), shared by the Existing and Proposed sides. It is built once per barn and never repainted; render() only updates the "calculated" hints.
     function buildTargetsPanel(inst, isFar) {
-      const custom = !!(inst.targets || inst.reqs), type = STATE.activeType, base = D.barns[type].limits;
+      const custom = !!(inst.targets || inst.reqs), type = STATE.activeType, base = D.barns[barnKey(type, inst)].limits;
       const p = $('details', 'panel targets-panel'); if (custom) p.open = true;
       p.appendChild($('summary', 'tg-sum', 'Targets: what the results are compared with' + (custom ? ' (changed for this barn)' : '')));
       p.appendChild($('p', 'tg-note', 'The goals for this barn, used for both Existing and Proposed. Leave a box blank for no limit on that end. The first rows start from the template for this barn type.'));
@@ -6347,6 +6521,7 @@ const VENT = (function () {
 
     function buildSection(inst, sec, isFar) {
       const locked = !!lockedSet[sec], mode = pressureOf(STATE, sec), posM = mode === POS;
+      const cbk = comboOf(inst), headInst = cbk && cbk.role !== 'far' ? ((comboGroup(STATE, inst) || {}).far || null) : null, sharedHere = k => !!headInst && COMBO_SHARED.indexOf(k) >= 0;   // a wean / isolation room shows the farrowing rooms' cool cells, filter bank and soffit instead of its own
       if (posM) ensurePositive(inst, sec);   // the damper rows and pressure appear the first time a scenario is positive
       const wrap = $('section', 'scenario scenario-' + sec + (locked ? ' locked' : '') + (posM ? ' scenario-positive' : ''));
       const h = $('div', 'scenario-head');
@@ -6355,12 +6530,12 @@ const VENT = (function () {
       if (locked) h.appendChild($('span', 'scn-note', 'as recorded in the field · read-only'));
       if (allowRecommend && sec === 'proposed') { const rb = $('button', 'btn btn-recommend', '✨ Recommend sizing'); rb.type = 'button'; rb.title = 'Auto-size the proposed remodel to meet targets — then edit anything you like'; rb.addEventListener('click', doRecommend); h.appendChild(rb); }
       wrap.appendChild(h);
-      wrap.appendChild(buildDashboard(sec, isFar, mode));
+      wrap.appendChild(buildDashboard(sec, isFar, mode, sharedHere, !!cbk && !headInst));
       if (engineering && !locked) {
         const spP = $('div', 'panel sp-panel'); spP.appendChild($('h3', 'panel-h', 'Static Pressure (in. w.c.)'));
         const spG = $('div', 'sp-grid');
         ['fan', 'fanMin'].forEach(k => { const w = $('div', 'fld sp-fan'); w.appendChild($('span', 'fl', k === 'fan' ? 'Fans (tunnel)' : 'Fans (min)')); const body = $('div', 'sp-fan-body'); w.appendChild(body); SPF[sec + '.' + k] = { body, inst, sec, k, shown: null }; spG.appendChild(w); });
-        (posM ? [['inlet', 'Inlets'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['shutter', 'Max Vent Shutter']].concat(isFar ? [] : [['damper', 'Min Vent Damper']]) : [['inlet', 'Inlets'], ['inletFilter', 'Inlet Filters'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['soffit', 'Soffit'], ['shutter', 'Shutter']]).forEach(([k, label]) => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', label)); const si = mkSpInput(() => inst.sp[sec][k], v => { inst.sp[sec][k] = v; }); w.appendChild(si.input); w.appendChild(si.msg);
+        (posM ? [['inlet', 'Inlets'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['shutter', 'Max Vent Shutter']].concat(isFar ? [] : [['damper', 'Min Vent Damper']]) : [['inlet', 'Inlets'], ['inletFilter', 'Inlet Filters'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['soffit', 'Soffit'], ['shutter', 'Shutter']]).filter(([k]) => !sharedHere(k)).forEach(([k, label]) => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', label)); const si = mkSpInput(() => inst.sp[sec][k], v => { inst.sp[sec][k] = v; }); w.appendChild(si.input); w.appendChild(si.msg);
           if (sec === 'proposed' && allowRecommend) { const tag = $('span', 'sp-held-tag', 'set by the lock'); tag.hidden = true; w.appendChild(tag); RES[sec + '.spin.' + k] = { w, input: si.input, tag }; paintHeldSp(inst, sec, k); }   // a locked table's pressure is worked out, not typed
           spG.appendChild(w); });
         spP.appendChild(spG);
@@ -6368,11 +6543,11 @@ const VENT = (function () {
         const sw = $('div', 'sp-warn'); sw.hidden = true; RES[sec + '.spwarn'] = sw; spP.appendChild(sw);
         wrap.appendChild(spP);
       }
-      const cats = $('div', 'cats'); OUT[sec] = {}; catsFor(mode, isFar).forEach(ck => cats.appendChild(buildCategory(inst, sec, ck, isFar, locked, mode))); wrap.appendChild(cats);
+      const cats = $('div', 'cats'); OUT[sec] = {}; catsFor(mode, isFar).forEach(ck => cats.appendChild(sharedHere(ck) ? buildCategory(headInst, sec, ck, isFar, true, mode, true) : buildCategory(inst, sec, ck, isFar, locked, mode))); wrap.appendChild(cats);
       return wrap;
     }
 
-    function buildDashboard(sec, isFar, mode) {
+    function buildDashboard(sec, isFar, mode, skipCheck, groupHead) {   // skipCheck(k): a check this barn does not judge (a wean / isolation room: the shared tables); groupHead: the farrowing rooms of a combined barn say what the shared tables are held to
       const d = $('div', 'panel dashboard'); d.appendChild($('h3', 'panel-h', 'Results' + (isFar ? ' — per room' : '')));
       const grid = $('div', 'dash-grid');
       const card = (key, label, unit, sub) => { const c = $('div', 'metric'); c.appendChild($('span', 'm-label', label)); const v = $('span', 'm-val'); const line = $('div', 'm-line'); line.appendChild(v); line.appendChild($('span', 'm-unit', unit || '')); c.appendChild(line); if (sub) { const s = $('span', 'm-sub'); c.appendChild(s); RES[sec + '.' + key + '.sub'] = s; } RES[sec + '.' + key] = v; grid.appendChild(c); };
@@ -6383,12 +6558,15 @@ const VENT = (function () {
       card('airSpeedMax', 'Air Speed (Max)', 'ft/min', true); card('spCalc', 'Calc. Static Press.', 'in', true);
       d.appendChild(grid);
       const checks = $('div', 'checks');
-      (mode === POS ? [['inlet', 'Inlet Area'], ['coolCell', 'Cool Cell Area'], ['filter', 'Filter Area'], ['shutter', 'Max Vent Shutter Area']].concat(isFar ? [] : [['damper', 'Min Vent Damper Area']]) : [['inlet', 'Inlet Area'], ['inletFilter', 'Inlet Filter Area'], ['coolCell', 'Cool Cell Area'], ['filter', 'Filter Area'], ['soffit', 'Soffit Area'], ['shutter', 'Shutter Area']]).forEach(([k, label]) => { const chip = $('div', 'chip'); chip.appendChild($('span', 'chip-label', label)); chip.appendChild($('span', 'chip-status')); RES[sec + '.chk.' + k] = chip; checks.appendChild(chip); });
-      d.appendChild(checks); return d;
+      (mode === POS ? [['inlet', 'Inlet Area'], ['coolCell', 'Cool Cell Area'], ['filter', 'Filter Area'], ['shutter', 'Max Vent Shutter Area']].concat(isFar ? [] : [['damper', 'Min Vent Damper Area']]) : [['inlet', 'Inlet Area'], ['inletFilter', 'Inlet Filter Area'], ['coolCell', 'Cool Cell Area'], ['filter', 'Filter Area'], ['soffit', 'Soffit Area'], ['shutter', 'Shutter Area']]).filter(([k]) => !(skipCheck && skipCheck(k))).forEach(([k, label]) => { const chip = $('div', 'chip'); chip.appendChild($('span', 'chip-label', label)); chip.appendChild($('span', 'chip-status')); RES[sec + '.chk.' + k] = chip; checks.appendChild(chip); });
+      d.appendChild(checks);
+      if (groupHead) { const gn = $('p', 'chip-group'); gn.hidden = true; RES[sec + '.groupnote'] = gn; d.appendChild(gn); }
+      return d;
     }
 
-    function buildCategory(inst, sec, ck, isFar, locked, mode) {
-      const cfg = CATS[ck]; const block = $('div', 'cat cat-' + ck + (locked ? ' locked' : '')); block.appendChild($('h3', 'cat-h', catTitle(ck, mode)));
+    function buildCategory(inst, sec, ck, isFar, locked, mode, shared) {   // shared: the farrowing rooms' table, shown (read-only) on the wean / isolation room of a combined barn
+      const cfg = CATS[ck]; const block = $('div', 'cat cat-' + ck + (locked ? ' locked' : '') + (shared ? ' cat-shared' : '')); block.appendChild($('h3', 'cat-h', catTitle(ck, mode)));
+      if (shared) block.appendChild($('p', 'cat-hint cat-shared-note', 'Shared with the farrowing rooms: change this table on the Farrowing rooms tab.'));
       if (cfg.hint) block.appendChild($('p', 'cat-hint', cfg.hint));
       if (sec === 'proposed' && allowRecommend && !locked && holdKeys(isFar, mode).indexOf(ck) >= 0) block.appendChild(buildLockRow(inst, sec, ck, block));
       const table = $('div', 'eq-table'); const hr = $('div', 'eq-row eq-head');
@@ -6476,7 +6654,7 @@ const VENT = (function () {
       else foot.appendChild(totalSlot(sec, cfg.group, 'Total Capacity', 'CFM'));
       block.appendChild(foot);
       // (every category gets its "To add" box; it stays hidden when toAdd gives no line for it, e.g. fans when the existing side has none recorded. Fans get a second box, 'fanMin', for the min stage)
-      if (sec !== 'existing' && scenarios.indexOf('existing') >= 0) {
+      if (sec !== 'existing' && scenarios.indexOf('existing') >= 0 && !shared) {
         const mkAdd = key => { const add = $('div', 'cat-add'), body = $('div', 'ca-body'); add.hidden = true; add.appendChild(body); RES[sec + '.add.' + key] = add; RES[sec + '.addbody.' + key] = body; block.appendChild(add); return add; };   // "To add": filled in by paintAdd
         const add = mkAdd(ck); if (ck === 'coolCell') { add.appendChild(buildPadHeightBox(inst, sec)); add.appendChild(buildPadEndBox(inst, sec)); }
         if (ck === 'fan') mkAdd('fanMin');
@@ -6616,6 +6794,7 @@ const VENT = (function () {
         rangeSub(sec + '.airExchSec.sub', res.ranges.airExch, limits.airExchangeSec); rangeSub(sec + '.perHeadMax.sub', res.ranges.perHeadMax, limits.flowMax); rangeSub(sec + '.perHeadMin.sub', res.ranges.perHeadMin, limits.flowMin); rangeSub(sec + '.airSpeedMax.sub', res.ranges.airSpeed, limits.airSpeed);
         { const none = { label: '', s: 'na' }; rangeSub(sec + '.fanMax.sub', res.ranges.fanMax || none, limits.fanMax, true); rangeSub(sec + '.fanMin.sub', res.ranges.fanMin || none, limits.fanMin, true); rangeSub(sec + '.airExchMin.sub', res.ranges.airExchMin || none, limits.airExchMin, true); }
         Object.keys(res.checks).forEach(k => { const chip = RES[sec + '.chk.' + k]; if (!chip) return; const c = res.checks[k]; const st = chip.querySelector('.chip-status'); const present = c.cap > 0, judged = present && c.ref > 0; st.textContent = !present ? 'none' : (c.ref > 0 ? (c.ok ? 'Sufficient' : 'Insufficient') : '—'); chip.classList.toggle('ok', judged && c.ok); chip.classList.toggle('bad', judged && !c.ok); chip.classList.toggle('na', !judged); });
+        { const gn = RES[sec + '.groupnote']; if (gn) { gn.hidden = !res.group || res.group.areas.length < 2; gn.textContent = res.group && res.group.areas.length > 1 ? 'The ' + (res.checks.soffit ? 'cool cell, filter and soffit' : 'cool cell and filter') + ' areas are held to the air of ' + comboAllOf(res.group.areas) + ' together: ' + fmt(res.group.max) + ' CFM at max ventilation (× the Filter Oversizing factor)' + (res.checks.soffit ? ' and ' + fmt(res.group.min) + ' CFM at min ventilation for the soffit' : '') + '.' : ''; } }
       });
       // beside each required-capacity box: the number the app works out for each side right now
       if (TGT.hints) Object.keys(TGT.hints).forEach(k => { const parts = []; scenarios.forEach(sec => { const c = scnRes[sec] && scnRes[sec].checks[k]; if (c) parts.push((scnLabel[sec] || sec) + ' ' + fmt(c.typed ? c.calc : c.ref)); }); TGT.hints[k].textContent = parts.length ? 'calculated: ' + parts.join(' · ') : ''; });
@@ -6662,7 +6841,7 @@ const VENT = (function () {
     return hits.find(c => c.where === 'team') || hits[0] || null;   // the team's copy matters most
   }
 
-  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, assess, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
+  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, assess, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
 })();
 
 const TEAM_CONFIG = {
@@ -7059,11 +7238,19 @@ const SHELL = (function () {
   function siteProgress(site) {
     const sc = basis(site), out = { total: 0, complete: 0 };
     const cfg = site.config || {};
-    (cfg.types || []).forEach(t => ((cfg.instances || {})[t] || []).forEach(inst => {
-      const b = inst.building || {}, rows = (inst.rows && inst.rows[sc]) || {};
-      const ok = ['length', 'width', 'height', 'inventory'].every(k => parseFloat(b[k]) > 0) && (rows.fan || []).some(r => r && r.model) && (rows.inlet || []).some(r => r && r.model);
-      out.total++; if (ok) out.complete++;
-    }));
+    (cfg.types || []).forEach(t => {
+      const groups = {};
+      ((cfg.instances || {})[t] || []).forEach(inst => {
+        const b = inst.building || {}, rows = (inst.rows && inst.rows[sc]) || {};
+        const ok = ['length', 'width', 'height', 'inventory'].every(k => parseFloat(b[k]) > 0) && (rows.fan || []).some(r => r && r.model) && (rows.inlet || []).some(r => r && r.model);
+        const c = inst.combo;
+        if (!c || !c.id) { out.total++; if (ok) out.complete++; return; }
+        // a combined barn counts ONCE (its farrowing rooms, wean room and isolation room): complete when the farrowing rooms are and every other area is either complete or not started
+        const g = groups[c.id] || (groups[c.id] = { head: false, bad: false }), empty = !['length', 'width', 'height', 'inventory'].some(k => parseFloat(b[k]) > 0) && !(rows.fan || []).some(r => r && r.model);
+        if (c.role === 'far') g.head = ok; else if (!ok && !empty) g.bad = true;
+      });
+      Object.keys(groups).forEach(id => { out.total++; if (groups[id].head && !groups[id].bad) out.complete++; });
+    });
     return out;
   }
 
