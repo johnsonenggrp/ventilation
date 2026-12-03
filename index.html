@@ -5123,6 +5123,8 @@ const VENT = (function () {
     const ex = inst.rows.existing || {}, pr = inst.rows.proposed || {};
     const has = (rows, k) => (rows[k] || []).some(r => r && (r.model || r.type || r.name || num(r.number) > 0 || num(r.lenFt) > 0));
     const wants = k => has(ex, k) || has(pr, k);                       // fans + inlets are always sized; the rest only if the barn has / you started them
+    // A POSITIVE barn always has cool cells (Dennis, 2026-12-01: "Do positive barns always have cool cells?" "yes"), so they are designed whether or not any pad is recorded; a negative barn gets them only when pads are recorded
+    const wantsCool = POSM || wants('coolCell');
     // Only what you have picked on the Proposed side is carried into the design; installed (Existing) models are not — a remodel normally replaces them,
     // and the defaults below are the equipment JEG actually specifies. Existing still decides WHICH categories get sized (wants()).
     const pickRow = (k, f) => (pr[k] || []).find(r => r && r[f]);
@@ -5132,8 +5134,8 @@ const VENT = (function () {
     const headLoss = opts && opts.headLoss != null ? num(opts.headLoss) : num(D.farmWide.headLoss), oc = opts && okOC(opts.openingCoeff) ? +opts.openingCoeff : OC_DEFAULT;
     const mFan = modeOf(inst, 'proposed', 'fan'), mMin = modeOf(inst, 'proposed', 'fanMin');
     const travel = POSM && (inst.building.crossVent || 'No') === 'Yes' && (inst.building.centerTunnel || 'No') !== 'Yes' ? W : L;   // positive: head loss over the width of a cross-vent barn (see computeSection)
-    const spCalc = ((POSM || wants('filter')) ? sp.filter : 0) + (wants('coolCell') ? sp.coolCell : 0) + (travel / 100) * headLoss + (POSM ? sp.shutter + barnP : 0);   // a positive barn always has its filter bank and shutters
-    const spFan = (mFan === 'calc' || (mFan === 'auto' && (POSM || wants('filter') || wants('coolCell')))) ? spCalc : sp.fan;
+    const spCalc = ((POSM || wants('filter')) ? sp.filter : 0) + (wantsCool ? sp.coolCell : 0) + (travel / 100) * headLoss + (POSM ? sp.shutter + barnP : 0);   // a positive barn always has its filter bank and shutters
+    const spFan = (mFan === 'calc' || (mFan === 'auto' && (POSM || wants('filter') || wantsCool))) ? spCalc : sp.fan;
     const spMinPath = POSM ? 0 : (wants('soffit') ? sp.soffit : 0) + (wants('inletFilter') ? sp.inletFilter : 0) + sp.inlet;
     const minEntered = sp.fanMin != null && isFinite(sp.fanMin) && sp.fanMin > 0;
     const spFanMin = (mMin === 'calc' || mMin === 'auto') ? (POSM ? spFan : (spMinPath > 0 ? spMinPath : spFan)) : (minEntered ? sp.fanMin : spFan);
@@ -5268,7 +5270,7 @@ const VENT = (function () {
     if (held.coolCell) {   // locked: the pads you typed stay; the pressure they need is worked out by the caller
       coolRows = clone(pr.coolCell); const padRows = coolRows.filter(r => r && r.mfg && num(r.htFt) > 0 && num(r.lenFt) > 0), area = padRows.reduce((s, r) => s + num(r.htFt) * num(r.lenFt), 0), len = padRows.reduce((s, r) => s + num(r.lenFt), 0);
       coolInfo = { held: true, len, ht: len > 0 ? area / len : 0, capped: false, maxLen: barnWallFt, area, faceV: area > 0 ? fanMax * R / area : 0 };
-    } else if (wants('coolCell') && fanMax > 0) {
+    } else if (wantsCool && fanMax > 0) {
       let s = pickRow('coolCell', 'name'); s = s ? { mfg: s.mfg, name: s.name } : (() => { const m = D.coolCells.Munters ? 'Munters' : Object.keys(D.coolCells)[0]; return m ? { mfg: m, name: D.coolCells[m][0].m } : null; })();   // Munters Aerotech CT (CelDek) on JEG's plans
       const c = s ? cat.coolCell.coeff(s.mfg, s.name) : null; const vel = c ? quad(c, sp.coolCell) : 0;
       if (vel > 0) {
@@ -5350,7 +5352,7 @@ const VENT = (function () {
     if (stirAll.length > stirRows.length) warn('Only two stir-fan rows fit next to the fans made here; ' + (stirAll.length - stirRows.length) + ' more were dropped. Add them again by hand.');
     // a fan with a published table uses it (a straight line between its points); those tests stop at 0.15–0.20 in., so anything at CF's 0.25 in. design pressure is beyond the
     // published data and is flagged as such. A fan with no table uses the workbook's quadratic and is marked unverified.
-    { const P = res.pressure, pathParts = [(POSM || wants('filter')) ? 'filter bank ' + trim(sp.filter) : '', wants('coolCell') ? 'cool cells ' + trim(sp.coolCell) : '', 'head loss ' + trim((travel / 100) * headLoss)].concat(POSM ? ['max vent shutter ' + trim(sp.shutter), 'barn pressure ' + trim(barnP)] : []).filter(Boolean).join(' + ');
+    { const P = res.pressure, pathParts = [(POSM || wants('filter')) ? 'filter bank ' + trim(sp.filter) : '', wantsCool ? 'cool cells ' + trim(sp.coolCell) : '', 'head loss ' + trim((travel / 100) * headLoss)].concat(POSM ? ['max vent shutter ' + trim(sp.shutter), 'barn pressure ' + trim(barnP)] : []).filter(Boolean).join(' + ');
       info('Fan pressure: tunnel fans are rated at ' + trim(P.fan.used) + ' in. (' + (P.fan.mode === 'calc' ? 'calculated: ' + pathParts : 'entered') + '); min-stage fans at ' + trim(P.fanMin.used) + ' in. (' + (POSM && P.fanMin.mode === 'calc' ? 'the same as the tunnel fans, as in the positive workbook' : P.fanMin.mode === 'calc' && !P.fanMin.fallback ? 'calculated: ' + [wants('soffit') ? 'soffit ' + trim(sp.soffit) : '', wants('inletFilter') ? 'inlet filters ' + trim(sp.inletFilter) : '', 'inlets ' + trim(sp.inlet)].filter(Boolean).join(' + ') : 'entered') + ').');
       res.warnings.forEach(w => warn(w));
       const unv = res.flags.unverified.filter(x => /^Fan /.test(x)), beyond = res.flags.beyond.filter(x => /^Fan /.test(x));
