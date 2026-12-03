@@ -236,6 +236,7 @@ em{font-style:italic;color:var(--muted)}
 .ca-opt{font-family:var(--mono);font-size:13px;color:var(--ink)}
 .ca-or{font-size:11px;font-style:italic;color:var(--muted)}
 .ca-sub{flex-basis:100%;font-size:11.5px;color:var(--muted)}
+.ca-sub.ca-est{color:var(--warn);font-weight:600}
 .ca-list{flex-basis:100%;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;align-items:baseline}
 .ca-list .ca-or{text-align:right}
 .ca-body{display:contents}
@@ -4597,20 +4598,30 @@ const VENT = (function () {
   // air speed x cross-section); a goal that is cleared bounds nothing, a blank end is open. When the windows overlap the floor is the low end of the overlap (the biggest low end). When they do not (a wide barn
   // cannot meet the air speed goal together with the per-pig one: see TARGETS.md) the first goal in that order that has a low end wins, the way Recommend sizing falls back to the per-pig goal. The air speed goal
   // is not used in a farrowing room (the sizer leaves it out too). Used by the fan "To add" line, so that it works before the proposed table has any fans.
-  const fanFloors = (inst, limits, isFar) => {
+  // A POSITIVE barn that has an air speed goal follows the sizer's rule instead (Dennis, 2026-12-01: air speed and air exchange come first, CFM per pig gives way): the low end of the overlap of all the
+  // goals, else of air speed and air exchange, else (a wide cross-vent barn, where those two contradict each other) of the air exchange window (inside the CFM-per-pig range when they overlap).
+  const fanFloors = (inst, limits, isFar, pos) => {
     const b = inst.building || {}, L = num(b.length), W = num(b.width), H = num(b.height), inv = num(b.inventory), vol = L * W * H;
     const end = x => (x != null && x !== '' && isFinite(+x) && +x > 0) ? +x : null;
     const win = (r, f) => { if (!Array.isArray(r)) return null; const lo = end(r[0]), hi = end(r[1]); return lo == null && hi == null ? null : [lo == null ? 0 : lo * f, hi == null ? Infinity : hi * f]; };   // the goal r, scaled to CFM by f
     const inv2 = (r, k) => { if (!Array.isArray(r) || !(k > 0)) return null; const lo = end(r[0]), hi = end(r[1]); return lo == null && hi == null ? null : [hi == null ? 0 : k / hi, lo == null ? Infinity : k / lo]; };   // a time goal (shorter time = more CFM): k / time
     const pick = ws => { const w = ws.filter(Boolean); if (!w.length) return 0; const lo = Math.max.apply(null, w.map(x => x[0])), hi = Math.min.apply(null, w.map(x => x[1])); return lo <= hi ? lo : (w.filter(x => x[0] > 0)[0] || [0])[0]; };
     const cross = b.crossVent || 'No', center = b.centerTunnel || 'No', csa = (cross === 'Yes' && center === 'No') ? L * H : (center === 'Yes' && cross === 'No') ? W * H * 2 : W * H;
+    const ov = ws => { const w = ws.filter(Boolean); return w.length ? [Math.max.apply(null, w.map(x => x[0])), Math.min.apply(null, w.map(x => x[1]))] : [Infinity, -Infinity]; };   // the overlap of some windows ([lo, hi]; lo > hi = none)
+    const maxGoals = [win(limits.fanMax, 1), inv > 0 ? win(limits.flowMax, inv) : null, vol > 0 ? inv2(limits.airExchangeSec, vol * 60) : null, !isFar && csa > 0 ? win(limits.airSpeed, csa) : null];
+    const pickPos = ws => {   // ws = [typed capacity, per pig, air exchange, air speed]
+      for (const sub of [ws, [ws[0], ws[2], ws[3]], [ws[0], ws[1], ws[2]], [ws[0], ws[2]]]) { const o = ov(sub); if (o[0] <= o[1]) return o[0]; }
+      return pick(ws);
+    };
     return {
-      max: pick([win(limits.fanMax, 1), inv > 0 ? win(limits.flowMax, inv) : null, vol > 0 ? inv2(limits.airExchangeSec, vol * 60) : null, !isFar && csa > 0 ? win(limits.airSpeed, csa) : null]),
+      max: pos && maxGoals[3] ? pickPos(maxGoals) : pick(maxGoals),
       min: pick([win(limits.fanMin, 1), inv > 0 ? win(limits.flowMin, inv) : null, vol > 0 ? inv2(limits.airExchMin, vol) : null])
     };
   };
   // a fan this size (diameter, inches) or bigger is a tunnel (max-ventilation) fan: the 48–55" fans on the end wall. The 18" and 24" ones are stir fans or the min stage, never the fans the "To add" line offers.
   const FAN_TUNNEL_DIAM = 36;
+  // a fan's published table counts as "stopped short" of the pressure it is rated at (the fan "To add" line then says its count is an estimate) when it ends more than this many in. below it
+  const FAN_EST_TOL = 0.02;
   // a goal in words: 25–35, at least 300 (≥ 300), at most 800 (≤ 800)
   const limText = l => !l ? 'no limit' : (l[0] != null && l[1] != null) ? l[0] + '–' + l[1] : l[0] != null ? '≥ ' + l[0] : '≤ ' + l[1];
   // "Positive pressure in barn, in" (Input Sheet B8 of the Positive workbooks, 0.07): the pressure the barn is held above outside; it adds to what the supply fans work against.
@@ -4957,15 +4968,23 @@ const VENT = (function () {
       padReplace.forEach(o => options.push(o));
       out[k] = Object.assign({ have, need, covered, list: sizes.some(u => u.listed) || !!replace, options }, sides ? { end: sides } : {});
     });
-    // FANS of a NEGATIVE-pressure barn (farrowing room 2026-11-23; the other barn types the same day; a positive barn has no fan line yet): how many more of the fans already in the barn the proposed side takes.
+    // FANS (a negative farrowing room 2026-11-23; the other negative barn types the same day; positive barns of every type 2026-12-03, Dennis: "yes" to a fan "To add" for positive barns): how many more of the fans already in the barn the proposed side takes.
+    // In a positive barn the fans are rated at the positive pressure (filter bank + cool cells + head loss + shutter + barn pressure, about 0.3 in.), where most published fan tables have already stopped (0.20 in.):
+    // those fans are an estimate (the table's last slope is carried on, as in the Fans table itself) and the line says which models and how far their tables go (at / beyond).
     // The existing fans are rated at the PROPOSED fan pressures (that is where they will run) and at the fan factor. need = the proposed table's own CFM, or what the goals call for (the low end of each,
     // fanFloors) when that is more: the line works before the proposed table has any fans. A farrowing room is ONE room, like its fan rows.
     // The choices are one per existing fan model plus the TWO BEST combinations of two models (the least over-build, then the fewest fans). In a barn other than a farrowing room only the tunnel-size models
     // (FAN_TUNNEL_DIAM and up: the 48-55" fans on the end wall) are offered, because the 18" and 24" ones are stir fans or the min stage (when the barn has no fan that big, every model is offered); the totals still
     // count every fan in the table whose Counts box is on, as the table's own capacity does (a row with the box off adds nothing to the max CFM, and a model whose rows are all off is not offered). A second line, for the MIN stage, is made only when the existing fans fall short of the proposed min CFM: it counts in the models that
     // already run at min stage (minQty) at the proposed min pressure. A farrowing room has no min line (its min fans can run at part speed).
-    if (prop.mode === NEG) {
-      const isF = inst.type === 'far', spT = prop.pressure.fan.used, spM = prop.pressure.fanMin.used, ff = q.b.fanFactor, byKey = {}, models = []; let haveT = 0, haveM = 0;
+    {
+      const isF = inst.type === 'far', spT = prop.pressure.fan.used, spM = prop.pressure.fanMin.used, ff = q.b.fanFactor, byKey = {}, models = [], beyondT = [], beyondM = []; let haveT = 0, haveM = 0;
+      // a fan whose published table does not reach the pressure it is rated at is an estimate (its last slope is carried on): named, with how far its table goes, so the line can say so
+      // (only when the pressure is clearly past the table's last point: a design a hair over it, like 0.21 in. on a table that ends at 0.20, is not worth a warning)
+      const est = (r, x, sp) => x && x.outside && x.side === 'above' && x.maxSp != null && sp - x.maxSp > FAN_EST_TOL ? { name: who(r), upTo: tr(x.maxSp) } : null, note = (list, e) => { if (!e) return; let g = list.filter(z => z.upTo === e.upTo)[0]; if (!g) list.push(g = { upTo: e.upTo, names: [] }); if (g.names.indexOf(e.name) < 0) g.names.push(e.name); };
+      const said = list => list.map(g => g.names.join(', ') + ' (published up to ' + g.upTo + ' in.)');   // models with the same table end are said together
+      // a positive barn always has a filter bank, cool cells and max vent shutters in the air path, but the pressure is only what the proposed table holds: until they are recorded the fans are rated too low
+      const lacking = prop.mode === POS ? [['filter', 'filter bank'], ['coolCell', 'cool cells'], ['shutter', 'max vent shutters']].filter(x => !(prop.totals[x[0]] > 0)).map(x => x[1]) : [];
       (inst.rows.existing.fan || []).forEach(r => {
         if (!(r && r.model && (num(r.qty) > 0 || num(r.minQty) > 0))) return;
         const c = cat.fan.coeff(r.mfg, r.series, r.model), rated = num(r.ratedCfm);   // a rated CFM typed on the row replaces the catalog curve, as in the table
@@ -4974,6 +4993,7 @@ const VENT = (function () {
         const key = [r.mfg, r.series, r.model].join('|'), d = /^\s*(\d{2})/.exec(r.model), mCfm = m && m.cfm > 0 ? m.cfm * ff : 0;
         const counts = !r.noCount;   // the row's "Counts" box: an unticked row's tunnel fans are not in the max capacity, so they are not part of what the barn already has (its min stage still is)
         if (counts) haveT += t.cfm * ff * num(r.qty); haveM += mCfm * num(r.minQty);
+        if (counts && num(r.qty) > 0) note(beyondT, est(r, t, spT)); if (num(r.minQty) > 0) note(beyondM, est(r, m, spM));
         if (!byKey[key]) { byKey[key] = { unit: t.cfm * ff, unitMin: mCfm, name: who(r), diam: d ? +d[1] : 0, minRow: false, counts: false }; models.push(byKey[key]); }
         if (num(r.minQty) > 0) byKey[key].minRow = true;
         if (counts) byKey[key].counts = true;
@@ -4986,14 +5006,14 @@ const VENT = (function () {
         mixes.sort((a, b) => Math.abs(a.total - b.total) > gap * 1e-9 ? a.total - b.total : a.n - b.n);
         return options.concat(mixes.slice(0, 2));
       };
-      const fl = fanFloors(inst, limits, isF);
+      const fl = fanFloors(inst, limits, isF, prop.mode === POS);
       const needT = Math.max(prop.totals.fanMax, fl.max);
       if (models.length && haveT > 0 && needT > 0) {
         const tunModels = models.filter(u => u.counts), big = tunModels.filter(u => u.diam >= FAN_TUNNEL_DIAM), choices = (isF || !big.length ? tunModels : big).filter(u => u.unit > 0), gapT = needT - haveT, coveredT = gapT <= needT * 1e-9;
-        out.fan = { have: haveT, need: needT, covered: coveredT, list: true, room: isF, goal: fl.max > prop.totals.fanMax * (1 + 1e-9), options: coveredT ? [] : fanOptions(choices, gapT, '') };   // list: one row per choice, the way the pads, shutters and filter bank are drawn
+        out.fan = { have: haveT, need: needT, covered: coveredT, list: true, room: isF, goal: fl.max > prop.totals.fanMax * (1 + 1e-9), at: spT, beyond: said(beyondT), lacking, options: coveredT ? [] : fanOptions(choices, gapT, '') };   // list: one row per choice, the way the pads, shutters and filter bank are drawn; at / beyond: the pressure the existing fans are rated at and the models whose tables stop short of it
       }
       const needM = Math.max(prop.totals.fanMin, fl.min), minModels = models.filter(u => u.minRow && u.unitMin > 0), gapM = needM - haveM;
-      if (!isF && minModels.length && needM > 0 && gapM > needM * 1e-9) out.fanMin = { have: haveM, need: needM, covered: false, list: true, stage: 'min', goal: fl.min > prop.totals.fanMin * (1 + 1e-9), options: fanOptions(minModels.map(u => ({ unit: u.unitMin, name: u.name })), gapM, ' at min stage') };
+      if (!isF && minModels.length && needM > 0 && gapM > needM * 1e-9) out.fanMin = { have: haveM, need: needM, covered: false, list: true, stage: 'min', goal: fl.min > prop.totals.fanMin * (1 + 1e-9), at: spM, beyond: said(beyondM), lacking, options: fanOptions(minModels.map(u => ({ unit: u.unitMin, name: u.name })), gapM, ' at min stage') };
     }
     return out;
   }
@@ -6455,7 +6475,7 @@ const VENT = (function () {
       else if (ck === 'coolCell') { foot.appendChild(totalSlot(sec, 'coolCellArea', 'Total Area', 'SF')); foot.appendChild(totalSlot(sec, 'coolCell', 'Total Capacity', 'CFM')); }
       else foot.appendChild(totalSlot(sec, cfg.group, 'Total Capacity', 'CFM'));
       block.appendChild(foot);
-      // (every category gets its "To add" box; it stays hidden when toAdd gives no line for it, e.g. fans in a positive barn. Fans get a second box, 'fanMin', for the min stage)
+      // (every category gets its "To add" box; it stays hidden when toAdd gives no line for it, e.g. fans when the existing side has none recorded. Fans get a second box, 'fanMin', for the min stage)
       if (sec !== 'existing' && scenarios.indexOf('existing') >= 0) {
         const mkAdd = key => { const add = $('div', 'cat-add'), body = $('div', 'ca-body'); add.hidden = true; add.appendChild(body); RES[sec + '.add.' + key] = add; RES[sec + '.addbody.' + key] = body; block.appendChild(add); return add; };   // "To add": filled in by paintAdd
         const add = mkAdd(ck); if (ck === 'coolCell') { add.appendChild(buildPadHeightBox(inst, sec)); add.appendChild(buildPadEndBox(inst, sec)); }
@@ -6555,6 +6575,8 @@ const VENT = (function () {
         else { body.appendChild($('span', 'ca-label', 'To add')); r.options.forEach((o, i) => { if (i) body.appendChild($('span', 'ca-or', 'or')); body.appendChild($('b', 'ca-opt', o.text)); }); }
         const asked = r.goal ? 'the goals call for' : 'the proposed side needs';   // fans: the need is the goals' low end when the proposed table gives less
         body.appendChild($('span', 'ca-sub', r.end ? 'the sides have ' + fmt(r.have) + ' of the ' + fmt(r.need) + ' CFM they need (the ' + +r.end.len.toFixed(2) + ' ft × ' + +r.end.ht.toFixed(2) + ' ft end pad stays: ' + fmt(r.end.cfm) + ' CFM); counts are per side' : r.stage === 'min' ? 'at min stage the existing fans give ' + fmt(r.have) + ' of the ' + fmt(r.need) + ' CFM ' + asked : r.have > 0 ? 'existing gives ' + fmt(r.have) + ' of the ' + fmt(r.need) + ' CFM' + (r.room ? ' per room' : '') + ' ' + asked : 'none recorded in the barn: the proposed side needs ' + fmt(r.need) + ' CFM, counted in the sizes of the existing shutters'));
+        if (r.beyond && r.beyond.length) body.appendChild($('span', 'ca-sub ca-est', 'Estimate: the existing fans are rated at ' + tr3(r.at) + ' in., past what their published tables cover (' + r.beyond.join('; ') + '). The last slope of each table is carried on, so treat this count as an estimate.'));
+        if (r.lacking && r.lacking.length) body.appendChild($('span', 'ca-sub ca-est', 'The proposed side has no ' + r.lacking.join(', ') + ' recorded yet, so the fans are rated at ' + tr3(r.at) + ' in. In a positive barn the air always passes through them: the count changes once they are added (Recommend sizing fills them in).'));
         if (ck === 'coolCell') {
           const hb = RES[sec + '.addH']; if (hb) { const d = proposedPadHeight(inst, sec); hb.placeholder = d != null ? String(+d.toFixed(2)) : ''; }
           const wb = RES[sec + '.addW']; if (wb) { const ls = ((inst.rows.existing || {}).coolCell || []).map(r => r && num(r.lenFt)).filter(x => x > 0).filter((x, i, a) => a.indexOf(x) === i); wb.placeholder = ls.length === 1 ? String(+ls[0].toFixed(2)) : ''; }   // the one length that is used when blank
