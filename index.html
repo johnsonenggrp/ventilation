@@ -127,6 +127,17 @@ em{font-style:italic;color:var(--muted)}
 .btn-recommend{margin-left:auto;font-family:var(--font-heading);font-weight:700;font-size:13px;color:#fff;background:var(--accent);border:none;border-radius:8px;padding:7px 14px;cursor:pointer}
 .btn-recommend:hover{background:var(--accent-700)}
 
+/* lock on a proposed equipment table: keep it as typed, let Recommend sizing work out the pressure */
+.cat-lock{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px}
+.btn-lock{font:inherit;font-size:12px;font-weight:700;color:var(--accent-700);background:#fff;border:1px solid var(--accent);border-radius:999px;padding:3px 12px;cursor:pointer}
+.btn-lock:hover{background:var(--out-bg)}
+.btn-lock[aria-pressed="true"]{background:var(--accent);color:#fff}
+.lock-note{font-size:11.5px;color:var(--muted);font-style:italic}
+.lock-note.lock-warn{color:var(--warn);font-style:normal;font-weight:600}
+.cat.held{box-shadow:inset 3px 0 0 var(--accent)}
+.fld.sp-held input{background:var(--out-bg);cursor:not-allowed}
+.sp-held-tag{font-size:11px;font-weight:700;color:var(--accent-700)}
+
 /* dashboard */
 .dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .metric{background:var(--out-bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
@@ -5012,9 +5023,81 @@ const VENT = (function () {
     longBarnFt: 450,           // above this, JEG's plans split the fans between both end walls (C23 Gestation, 540 ft)
     wrapWarnShare: 0.25        // warn when fans wrap onto the sidewalls for more than this share of the barn length
   };
-  // opts (optional): { headLoss, openingCoeff } of this barn — the same values the calculator uses, so the sizing and the results agree
+  /* ---- Locked equipment. A table on the Proposed side can be LOCKED (inst.holds[key]) when there is no wall left to add more of it. Recommend sizing then keeps those rows exactly as typed
+         and works out the PRESSURE they need instead: the smallest pressure (never below the box's own value) at which the rows pass the flow their check asks for. That pressure goes into the
+         category's box, the fans are rated again at the pressure the air path now adds up to, everything that is not locked is sized again, and so on until nothing moves (the pressures only
+         ever go up, so it stops). The box's own value is kept in inst.holdSp0 and put back when the lock is released. Fans cannot be locked: their count is what the goals set. ---- */
+  const HOLD_NEG = ['inlet', 'inletFilter', 'coolCell', 'filter', 'soffit', 'shutter'], HOLD_POS = ['inlet', 'coolCell', 'filter', 'shutter', 'damper'];
+  const holdKeys = (isFar, mode) => mode === POS ? HOLD_POS.filter(k => !(isFar && k === 'damper')) : HOLD_NEG;
+  const hasEquip = rows => (rows || []).some(r => r && (r.model || r.type || r.name || num(r.number) > 0 || num(r.lenFt) > 0));
+  const blankRows = () => ({ fan: [], inlet: [], inletFilter: [], coolCell: [], filter: [], soffit: [], shutter: [], damper: [] });
+  const ceil3 = x => Math.ceil(x * 1000 - 1e-9) / 1000;
+  // lock or release one category; releasing puts the pressure box back to what it was before the lock worked one out
+  function setHold(inst, k, on) {
+    if (on) { if (!inst.holds) inst.holds = {}; inst.holds[k] = true; return; }
+    if (inst.holds) { delete inst.holds[k]; if (!Object.keys(inst.holds).length) delete inst.holds; }
+    if (inst.holdSp0) { if (inst.holdSp0[k] != null && inst.sp && inst.sp.proposed) inst.sp.proposed[k] = inst.holdSp0[k]; delete inst.holdSp0[k]; if (!Object.keys(inst.holdSp0).length) delete inst.holdSp0; }
+  }
+  // smallest pressure at or above `from` where cap(p) reaches `need`: a coarse walk up to 1 in., then a bisection inside the step that crossed. Not found: the pressure with the most capacity.
+  function pressureFor(cap, from, need) {
+    const c0 = cap(from); if (c0 >= need) return { p: from, ok: true, cap: c0 };
+    const STEP = 0.005, N = Math.ceil((SP_MAX - from) / STEP - 1e-9); let best = { p: from, cap: c0 }, lo = from;
+    for (let i = 1; i <= N; i++) {
+      const p = Math.min(SP_MAX, from + i * STEP), c = cap(p); if (c > best.cap) best = { p, cap: c };
+      if (c >= need) { let a = lo, b = p; for (let j = 0; j < 24; j++) { const m = (a + b) / 2; if (cap(m) >= need) b = m; else a = m; } const q = Math.min(SP_MAX, ceil3(b)); return { p: q, ok: cap(q) >= need, cap: cap(q) }; }
+      lo = p;
+    }
+    return { p: best.p, ok: false, cap: best.cap };
+  }
   function recommendProposed(type, inst, fanReductionPct, filterOversizingPct, opts) {
+    const bd = D.barns[type]; if (!bd) return [];
+    const isFar = bd.type === 'far', POSM = !!(opts && opts.pressure === POS), want = holdKeys(isFar, POSM ? POS : NEG).filter(k => inst.holds && inst.holds[k]);
+    const held = want.filter(k => hasEquip((inst.rows.proposed || {})[k])), emptyLocked = want.filter(k => !held.includes(k));
+    const tell = notes => { emptyLocked.forEach(k => notes.push({ w: true, s: HOLD_LABEL(k, POSM) + ' are locked but nothing is typed in that table, so it was sized as usual. Type the quantity you have, or release the lock.' })); return notes; };
+    if (!held.length) return tell(recommendOnce(type, inst, fanReductionPct, filterOversizingPct, opts, null));
+    if (!inst.holdSp0) inst.holdSp0 = {};
+    held.forEach(k => { if (inst.holdSp0[k] == null) inst.holdSp0[k] = inst.sp.proposed[k]; });   // what the box held before the lock took it over
+    const snap = clone(inst.rows.proposed), start = {}, cur = {}, solved = {}, tr = x => String(+(+x).toFixed(3));
+    held.forEach(k => { start[k] = okSP(inst.holdSp0[k]) ? +inst.holdSp0[k] : num(inst.sp.proposed[k]); cur[k] = start[k]; });
+    // Each pass: size what is not locked at the pressures in the boxes, then ask each locked table for the least pressure (from the box's own value up) at which its typed rows carry the flow
+    // its check now asks for. Stop when no pressure moves. The flow depends on the fan count and the fan count on the pressure, so if the passes ever start repeating themselves the pressures
+    // are only allowed to go up from then on (that always ends).
+    let notes = [], ctx = null, ratchet = false; const seen = {};
+    for (let it = 0; it < 30; it++) {
+      inst.rows.proposed = clone(snap); held.forEach(k => { inst.sp.proposed[k] = tr(cur[k]); });
+      ctx = { held: {} }; held.forEach(k => { ctx.held[k] = true; });
+      notes = recommendOnce(type, inst, fanReductionPct, filterOversizingPct, opts, ctx);
+      if (!ctx.res) break;   // no fan could be picked: nothing to work the pressures out from
+      const next = {};
+      held.forEach(k => {
+        next[k] = cur[k]; const c = ctx.res.checks[k]; if (!c || !(c.ref > 0)) return;
+        const s = pressureFor(p => { const rows = blankRows(); rows[k] = snap[k]; return computeSection(ctx.b, Object.assign({}, ctx.sp, { [k]: p }), rows, ctx.limits).totals[k] || 0; }, start[k], c.ref);
+        solved[k] = Object.assign(s, { need: c.ref }); next[k] = ratchet ? Math.max(cur[k], s.p) : s.p;
+      });
+      if (!held.some(k => Math.abs(next[k] - cur[k]) > 1e-9)) break;
+      held.forEach(k => { cur[k] = next[k]; });
+      const key = held.map(k => cur[k]).join(','); if (seen[key]) ratchet = true; seen[key] = true;
+    }
+    held.forEach(k => { inst.sp.proposed[k] = tr(cur[k]); });
+    if (ctx && ctx.res) {
+      const lines = [], fanP = ctx.res.pressure.fan.used, minP = ctx.res.pressure.fanMin.used;
+      held.forEach(k => {
+        const s = solved[k], l = HOLD_LABEL(k, POSM); if (!s) return;
+        const feeds = k === 'coolCell' || k === 'filter' || (POSM && k === 'shutter'), feedsMin = !POSM && (k === 'inlet' || k === 'inletFilter' || k === 'soffit');   // the pressures the fans work against
+        if (!s.ok) lines.push({ w: true, s: l + ' (locked): as typed they pass only ' + fmt(s.cap) + ' of the ' + fmt(s.need) + ' CFM they must carry, even at ' + tr(s.p) + ' in. More of them are needed (or other equipment to carry the air): release the lock to have them sized.' });
+        else if (cur[k] > start[k] + 1e-9) lines.push({ w: false, s: l + ' (locked): kept as typed. To pass the ' + fmt(s.need) + ' CFM they must carry they need ' + tr(cur[k]) + ' in. (the box was ' + tr(start[k]) + '), so that is now their pressure' + (feeds ? '; the fans are rated at ' + tr(fanP) + ' in. and everything that is not locked was sized again for it' : feedsMin ? '; the min fans are rated at ' + tr(minP) + ' in. and everything that is not locked was sized again for it' : '') + '.' });
+        else lines.push({ w: false, s: l + ' (locked): kept as typed. They already pass the ' + fmt(s.need) + ' CFM they must carry at ' + tr(cur[k]) + ' in., so the pressure stays.' });
+      });
+      notes = lines.concat(notes);
+    }
+    return tell(notes);
+  }
+  const HOLD_LABEL = (k, posm) => ({ inlet: 'Inlets', inletFilter: 'Inlet filters', coolCell: 'Cool cells', filter: 'Filter bank', soffit: 'Soffit', shutter: posm ? 'Max vent shutters' : 'Shutters', damper: 'Min vent dampers' })[k];
+  // opts (optional): { headLoss, openingCoeff } of this barn — the same values the calculator uses, so the sizing and the results agree
+  // ctx (optional, set by the lock loop above): { held: { key: true } } the categories to keep as typed; it gets b, sp, limits and res back for the pressure work
+  function recommendOnce(type, inst, fanReductionPct, filterOversizingPct, opts, ctx) {
     const notes = [], info = s => notes.push({ w: false, s }), warn = s => notes.push({ w: true, s });
+    const held = (ctx && ctx.held) || {};
     const bd = D.barns[type]; if (!bd) return notes;
     const isFar = bd.type === 'far', limits = {}, goals = limitsOf(type, inst);
     ['airExchangeSec', 'flowMin', 'flowMax', 'airSpeed'].forEach(k => { limits[k] = (Array.isArray(goals[k]) && goals[k][0] != null && goals[k][1] != null) ? goals[k] : goals[k] === null ? null : bd.limits[k]; });   // cleared on both ends = no limit to size to
@@ -5049,6 +5132,10 @@ const VENT = (function () {
     const spMinPath = POSM ? 0 : (wants('soffit') ? sp.soffit : 0) + (wants('inletFilter') ? sp.inletFilter : 0) + sp.inlet;
     const minEntered = sp.fanMin != null && isFinite(sp.fanMin) && sp.fanMin > 0;
     const spFanMin = (mMin === 'calc' || mMin === 'auto') ? (POSM ? spFan : (spMinPath > 0 ? spMinPath : spFan)) : (minEntered ? sp.fanMin : spFan);
+    // the barn as computeSection reads it (the same values the results use); a locked category is measured with it too
+    const bSpec = { length: L, width: W, height: H, inventory: inv, crossVent: inst.building.crossVent || 'No', centerTunnel: inst.building.centerTunnel || 'No', fanFactor, headLoss, filterFactor: FF, openingCoeff: oc, far: isFar, rooms: R, fanMode: mFan, fanMinMode: mMin, reqs: reqsOf(inst) || undefined, pressure: POSM ? POS : NEG, barnPressure: barnP };
+    const sumNum = (rows, f) => (rows || []).reduce((s, r) => s + (r ? num(r[f || 'number']) : 0), 0);
+    const heldTotal = k => { const rows = blankRows(); rows[k] = pr[k]; return computeSection(bSpec, sp, rows, limits).totals[k] || 0; };   // what the typed rows of a locked category pass at the pressure in its box
 
     // --- fan max target: intersect the applicable constraint windows (per-head ∩ air-exchange ∩ air-speed) ---
     const iv = [];
@@ -5130,7 +5217,8 @@ const VENT = (function () {
     const inletTarget = POSM ? fanMax : Math.max(fanMin * 1.1, fanMax * REC.inletShare);   // positive: ALL the max-vent flow (no oversizing); negative: the min / mild stages
     const inletRowsN = Math.max(1, Math.ceil(W / REC.inletRowWidthFt)), inletPerRowMin = Math.max(1, Math.ceil(L / REC.inletSpacingFt));
     let inletRows = [], inletCap = 0, inletQty = 0, inletName = '';
-    { let s = pickRow('inlet', 'model'); s = s ? { mfg: s.mfg, model: s.model } : null;
+    if (held.inlet) { inletRows = clone(pr.inlet); inletCap = heldTotal('inlet'); inletQty = sumNum(inletRows, 'qty'); inletName = ((inletRows.find(r => r && r.model) || {}).model) || ''; }   // locked: kept as typed
+    else { let s = pickRow('inlet', 'model'); s = s ? { mfg: s.mfg, model: s.model } : null;
       if (!s) { const std = (D.inlets.DoubleL || []).find(x => /RD2400/.test(x.m)), alt = (D.inlets.AP || []).find(x => x.m === 'ACI-2-1500');   // DoubleL 34"x18.5" RD2400 is the inlet on JEG's C23, C43 and C70 designs; no published table is loaded for it, so it is a catalog rating of 2,400 CFM at 0.10 in. (about 1,700 at 0.05 in., square root rule), marked unverified
         if (std) s = { mfg: 'DoubleL', model: std.m };
         else if (alt) s = { mfg: 'AP', model: alt.m };
@@ -5149,12 +5237,15 @@ const VENT = (function () {
       if (cfmEach <= 0) return [];
       return [{ mfg: s.mfg, type: s.type, qty: String(Math.max(1, Math.ceil(ref * margin / cfmEach))), w: String(w), h: String(h) }];
     };
-    const inletFilterRows = (!POSM && wants('inletFilter')) ? areaRows(D.inletFilters, cat.inletFilter, 'inletFilter', inletCap, 'BioCelVXLRC_MERV-16', 'inletFilter', FF) : [];
-    const filterRows = (POSM || wants('filter')) ? areaRows(D.filters, cat.filter, 'filter', fanMax * R, 'VariCelVXLRC_MERV-15', 'filter', FF) : [];
+    const inletFilterRows = held.inletFilter ? clone(pr.inletFilter) : (!POSM && wants('inletFilter')) ? areaRows(D.inletFilters, cat.inletFilter, 'inletFilter', inletCap, 'BioCelVXLRC_MERV-16', 'inletFilter', FF) : [];
+    const filterRows = held.filter ? clone(pr.filter) : (POSM || wants('filter')) ? areaRows(D.filters, cat.filter, 'filter', fanMax * R, 'VariCelVXLRC_MERV-15', 'filter', FF) : [];
 
     // --- cool cells: cover max fan capacity (+10%); pad is 6 ft tall (JEG's C23 plans; CF's workbook examples use 5), length limited to the wall the barn has ---
     let coolRows = [], coolInfo = null;
-    if (wants('coolCell') && fanMax > 0) {
+    if (held.coolCell) {   // locked: the pads you typed stay; the pressure they need is worked out by the caller
+      coolRows = clone(pr.coolCell); const padRows = coolRows.filter(r => r && r.mfg && num(r.htFt) > 0 && num(r.lenFt) > 0), area = padRows.reduce((s, r) => s + num(r.htFt) * num(r.lenFt), 0), len = padRows.reduce((s, r) => s + num(r.lenFt), 0);
+      coolInfo = { held: true, len, ht: len > 0 ? area / len : 0, capped: false, maxLen: barnWallFt, area, faceV: area > 0 ? fanMax * R / area : 0 };
+    } else if (wants('coolCell') && fanMax > 0) {
       let s = pickRow('coolCell', 'name'); s = s ? { mfg: s.mfg, name: s.name } : (() => { const m = D.coolCells.Munters ? 'Munters' : Object.keys(D.coolCells)[0]; return m ? { mfg: m, name: D.coolCells[m][0].m } : null; })();   // Munters Aerotech CT (CelDek) on JEG's plans
       const c = s ? cat.coolCell.coeff(s.mfg, s.name) : null; const vel = c ? quad(c, sp.coolCell) : 0;
       if (vel > 0) {
@@ -5173,7 +5264,8 @@ const VENT = (function () {
     //     type is not carried forward — only a type you picked on the proposed side is kept. A narrow slot (7" in CF's real designs);
     //     widen it a little before running it past the eave length ---
     let soffitRows = [], soffitInfo = null;
-    if (!POSM && wants('soffit') && inletCap > 0) {
+    if (held.soffit) soffitRows = clone(pr.soffit);   // locked: kept as typed
+    else if (!POSM && wants('soffit') && inletCap > 0) {
       const sfVel = 4005 * Math.sqrt(sp.soffit) * oc;
       const kinds = {}; (pr.soffit || []).forEach(r => { if (r && r.type) kinds[r.type] = 1; });
       const names = Object.keys(kinds);
@@ -5195,7 +5287,8 @@ const VENT = (function () {
 
     // --- shutters (rooms / barns that have them): cover max fan capacity (+10%) with standard 3.66 ft × 22" units — add units, never stretch one ---
     let shutterRows = [], shutterNum = 0;
-    if ((POSM || wants('shutter')) && fanMax > 0) {
+    if (held.shutter) { shutterRows = clone(pr.shutter); shutterNum = sumNum(shutterRows); }   // locked: kept as typed
+    else if ((POSM || wants('shutter')) && fanMax > 0) {
       // unit size: one you already entered on the proposed side, else JEG's 3'-8" × 44" Ecotight (C23 rooms and barns) for rooms / smaller barns, or the
       // 3'-8" × 4'-6" fan-bank shutter on its C43 and M1 barn plans (3.67 × 54") for big ones
       const small = isFar || fanMax < REC.smallShutterCfm, mine = (pr.shutter || []).find(r => r && num(r.lenFt) > 0 && num(r.widthIn) > 0);
@@ -5211,7 +5304,11 @@ const VENT = (function () {
 
     // min vent dampers (positive pressure, not a farrowing room): min-vent flow x FF through units the size of the shutters (or one you entered)
     let damperRows = [], damperNum = 0, damperUnit = 0;
-    if (POSM && !isFar && fanMin > 0) {
+    if (held.damper) {   // locked: kept as typed
+      damperRows = clone(pr.damper); damperNum = sumNum(damperRows);
+      const ft = rows => (rows || []).reduce((s, r) => s + (r ? num(r.number) * num(r.lenFt) : 0), 0), wallD = 2 * L, usedFt = ft(shutterRows) + ft(damperRows);
+      if (wallD > 0 && usedFt > wallD) warn('Shutters and dampers: ' + shutterNum + ' shutters and ' + damperNum + ' dampers take about ' + Math.round(usedFt) + ' ft of sidewall but the barn has about ' + Math.round(wallD) + ' ft of it. Use taller units or add openings in the gable.');
+    } else if (POSM && !isFar && fanMin > 0) {
       const mineD = (pr.damper || []).find(r => r && num(r.lenFt) > 0 && num(r.widthIn) > 0), sh0 = shutterRows[0], unitLen = mineD ? num(mineD.lenFt) : (sh0 ? num(sh0.lenFt) : 3.67), unitWid = mineD ? num(mineD.widthIn) : (sh0 ? num(sh0.widthIn) : 36);
       const dpVel = 4005 * Math.sqrt(sp.damper) * oc; damperUnit = unitLen * (unitWid / 12);
       if (dpVel > 0 && damperUnit > 0) { damperNum = Math.max(1, Math.ceil(fanMin * FF / dpVel / damperUnit)); damperRows = [{ number: String(damperNum), lenFt: String(unitLen), widthIn: String(unitWid) }];
@@ -5222,7 +5319,8 @@ const VENT = (function () {
 
     // --- explain it, and check the result against the workbook's own ranges / sizing checks ---
     if (!fanRows.length) { warn(targetMax <= 0 && inv > 0 && vol > 0 ? 'No fan could be selected — every goal for CFM per pig, air exchange and air speed has been cleared, so there is nothing to size the fans to. Set at least one in Targets.' : 'No fan could be selected — enter the building size and inventory first.'); return notes; }
-    const res = computeSection({ length: L, width: W, height: H, inventory: inv, crossVent: inst.building.crossVent || 'No', centerTunnel: inst.building.centerTunnel || 'No', fanFactor, headLoss, filterFactor: FF, openingCoeff: oc, far: isFar, rooms: R, fanMode: mFan, fanMinMode: mMin, reqs: reqsOf(inst) || undefined, pressure: POSM ? POS : NEG, barnPressure: barnP }, sp, inst.rows.proposed, limits), T = res.totals;
+    const res = computeSection(bSpec, sp, inst.rows.proposed, limits), T = res.totals;
+    if (ctx) { ctx.b = bSpec; ctx.sp = sp; ctx.limits = limits; ctx.res = res; }
     info('Fans: ' + minRowQty + '× ' + mn.model + ' (' + (minQ < 1 ? 'one at ' + Math.round(minQ * 100) + '% speed' : minQ + ' run') + ' at min stage)' + (bigQ ? ' + ' + bigQ + '× ' + tun.model + ' for the max-ventilation stages' : '') + ' → ' + fmt(T.fanMax) + ' CFM max (' + fmt(T.perHeadMax, 0) + ' CFM/pig), ' + fmt(T.fanMin) + ' CFM min.');
     // a fan with a published table uses it (a straight line between its points); those tests stop at 0.15–0.20 in., so anything at CF's 0.25 in. design pressure is beyond the
     // published data and is flagged as such. A fan with no table uses the workbook's quadratic and is marked unverified.
@@ -5236,7 +5334,8 @@ const VENT = (function () {
     else info('Sizing basis (JEG’s current workbook): inlet filters, cool cells, filters, shutters and soffit are each sized ' + Math.round((FF - 1) * 100) + '% above the flow they serve (the Filter Oversizing setting)' + (isFar ? '; the cool cells, filter bank and soffit serve the whole building: ' + R + ' rooms × ' + fmt(T.fanMax) + ' CFM = ' + fmt(T.fanMax * R) + ' CFM' : '') + '.');
     info('Equipment: ' + (mine.length || pickRow('inlet', 'model') || pickRow('coolCell', 'name') ? 'what you picked on the Proposed side is kept; the rest is' : 'everything is') + ' JEG’s standard — Munters Vortex (' + (isFar ? 'rooms may also use PigTek Hero HO' : '24″ min-stage, 36–55″ tunnel') + '), DoubleL RD2400 ceiling inlets, Munters Aerotech CT pads, VariCel VXL MERV-15 filters' + (POSM ? '' : ', bird-screen soffit') + '. Installed models are not carried over; pick a model on the Proposed side and re-run to use something else.');
     const inPer = Math.ceil(inletQty / inletRowsN);
-    if (POSM) info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity' + (inv > 0 ? ', ' + Math.round(inletCap / inv) + ' CFM/pig' : '') + '). In a positive barn they carry all of the supply air, so they are sized to the max-vent flow. Layout: ' + inletRowsN + ' row' + (inletRowsN > 1 ? 's' : '') + ' of ~' + Math.ceil(inletQty / inletRowsN) + ' (published spacing: no more than ~25–30 ft apart across the barn, 20–25 ft apart along it).');
+    if (held.inlet) info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' as typed (locked) = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity).');
+    else if (POSM) info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity' + (inv > 0 ? ', ' + Math.round(inletCap / inv) + ' CFM/pig' : '') + '). In a positive barn they carry all of the supply air, so they are sized to the max-vent flow. Layout: ' + inletRowsN + ' row' + (inletRowsN > 1 ? 's' : '') + ' of ~' + Math.ceil(inletQty / inletRowsN) + ' (published spacing: no more than ~25–30 ft apart across the barn, 20–25 ft apart along it).');
     else info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity' + (inv > 0 ? ', ' + Math.round(inletCap / inv) + ' CFM/pig' : '') + '). They carry the min / mild-weather stages — CF’s real designs run 20–25%' + (!isFar ? ' (67 CFM/pig in the Gestation example; PIC’s wean-to-finish target is 35–50)' : '') + '; the cool cells and filter bank carry max ventilation. Layout: ' + inletRowsN + ' row' + (inletRowsN > 1 ? 's' : '') + ' of ~' + inPer + (L > 0 && inPer > 1 ? ', one every ~' + Math.round(L / inPer) + ' ft' : '') + ' (published spacing: no more than ~25–30 ft apart across the barn, 20–25 ft apart along it).');
     if (soffitInfo) {
       const eaveTxt = 'both eaves' + (soffitInfo.clear ? ', less ' + Math.round(soffitInfo.clear) + ' ft for the fans wrapped onto the sidewall' : '');
@@ -5244,7 +5343,8 @@ const VENT = (function () {
       else info('Soffit: ' + soffitInfo.len + ' ft × ' + soffitInfo.widthIn + '" ' + soffitInfo.type + ' = ' + Math.round(soffitInfo.area) + ' sq ft net free area, ' + soffitInfo.ratio.toFixed(1) + '× the inlet opening (the rule of thumb is at least 2×) — within the ~' + Math.round(soffitInfo.maxLen) + ' ft of eave available (' + eaveTxt + '). Bird netting, not panel soffit, so the attic air isn’t restricted.');
     }
     if (coolInfo) {
-      if (coolInfo.capped) warn('Cool cells: they need about ' + coolInfo.need + ' ft of ' + coolInfo.ht + ' ft pad but the walls only offer about ' + Math.round(coolInfo.maxLen) + ' ft. Capped — consider a second cool-cell location or a taller pad.');
+      if (coolInfo.held) { const fv = Math.round(coolInfo.faceV), msg = 'Cool cells: ' + Math.round(coolInfo.area) + ' sq ft as typed (locked), about ' + fv + ' fpm through the pad at max flow (published design 250–350 fpm for 6 in. pads).'; if (coolInfo.faceV > 350) warn(msg + ' That is faster than the pad should run; it only works at the higher pressure shown.'); else info(msg); }
+      else if (coolInfo.capped) warn('Cool cells: they need about ' + coolInfo.need + ' ft of ' + coolInfo.ht + ' ft pad but the walls only offer about ' + Math.round(coolInfo.maxLen) + ' ft. Capped — consider a second cool-cell location or a taller pad.');
       else info('Cool cells: ' + coolInfo.len + ' ft × ' + coolInfo.ht + ' ft pad (' + Math.round(coolInfo.len * coolInfo.ht) + ' sq ft) — about ' + Math.round(coolInfo.faceV) + ' fpm through the pad at max flow (published design 250–350 fpm for 6 in. pads; JEG’s C23 and M1 plans run about 230, CF’s Gestation example about 280).');
     }
     // The filter bank sits OUTSIDE the cool cell on the same wall (JEG's C23 plans: "filter bank #1 — cool cell 180'x6', 336 filters", with the 243.5 ft
@@ -5278,7 +5378,7 @@ const VENT = (function () {
       else warn('Out of range: ' + outs.join('; ') + ' — the nearest practical fan count doesn’t land in range; adjust a fan quantity by hand.');
     }
     [['inlet', 'Inlets'], ['inletFilter', 'Inlet filters'], ['coolCell', 'Cool cells'], ['filter', 'Filter bank'], ['soffit', 'Soffit'], ['shutter', POSM ? 'Max vent shutters' : 'Shutters'], ['damper', 'Min vent dampers']].forEach(([k, l]) => {
-      const c = res.checks[k]; if (!c || !(c.cap > 0 && c.ref > 0) || c.ok) return;
+      const c = res.checks[k]; if (!c || !(c.cap > 0 && c.ref > 0) || c.ok || held[k]) return;   // (a locked table that falls short is explained by the lock's own note)
       if ((k === 'soffit' && soffitInfo && soffitInfo.capped) || (k === 'coolCell' && coolInfo && coolInfo.capped) || (k === 'shutter' && shutterNum && shutterRows.length && notes.some(n => n.w && /^Shutters:/.test(n.s)))) return;   // already explained above
       warn(l + ' still read undersized after sizing.');
     });
@@ -6201,7 +6301,9 @@ const VENT = (function () {
         const spP = $('div', 'panel sp-panel'); spP.appendChild($('h3', 'panel-h', 'Static Pressure (in. w.c.)'));
         const spG = $('div', 'sp-grid');
         ['fan', 'fanMin'].forEach(k => { const w = $('div', 'fld sp-fan'); w.appendChild($('span', 'fl', k === 'fan' ? 'Fans (tunnel)' : 'Fans (min)')); const body = $('div', 'sp-fan-body'); w.appendChild(body); SPF[sec + '.' + k] = { body, inst, sec, k, shown: null }; spG.appendChild(w); });
-        (posM ? [['inlet', 'Inlets'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['shutter', 'Max Vent Shutter']].concat(isFar ? [] : [['damper', 'Min Vent Damper']]) : [['inlet', 'Inlets'], ['inletFilter', 'Inlet Filters'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['soffit', 'Soffit'], ['shutter', 'Shutter']]).forEach(([k, label]) => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', label)); const si = mkSpInput(() => inst.sp[sec][k], v => { inst.sp[sec][k] = v; }); w.appendChild(si.input); w.appendChild(si.msg); spG.appendChild(w); });
+        (posM ? [['inlet', 'Inlets'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['shutter', 'Max Vent Shutter']].concat(isFar ? [] : [['damper', 'Min Vent Damper']]) : [['inlet', 'Inlets'], ['inletFilter', 'Inlet Filters'], ['coolCell', 'Cool Cells'], ['filter', 'Filters'], ['soffit', 'Soffit'], ['shutter', 'Shutter']]).forEach(([k, label]) => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', label)); const si = mkSpInput(() => inst.sp[sec][k], v => { inst.sp[sec][k] = v; }); w.appendChild(si.input); w.appendChild(si.msg);
+          if (sec === 'proposed' && allowRecommend) { const tag = $('span', 'sp-held-tag', 'set by the lock'); tag.hidden = true; w.appendChild(tag); RES[sec + '.spin.' + k] = { w, input: si.input, tag }; paintHeldSp(inst, sec, k); }   // a locked table's pressure is worked out, not typed
+          spG.appendChild(w); });
         spP.appendChild(spG);
         spP.appendChild($('p', 'sp-note', posM ? 'Supply fans are rated at the pressure the air path needs: filter bank + cool cells + head loss + max vent shutter + the pressure held in the barn (calculated). Use “Enter my own” for a measured pressure.' : 'Fans are rated at the pressure the air path needs (calculated). Use “Enter my own” for a measured pressure, e.g. a manometer reading.'));
         const sw = $('div', 'sp-warn'); sw.hidden = true; RES[sec + '.spwarn'] = sw; spP.appendChild(sw);
@@ -6229,6 +6331,7 @@ const VENT = (function () {
     function buildCategory(inst, sec, ck, isFar, locked, mode) {
       const cfg = CATS[ck]; const block = $('div', 'cat cat-' + ck + (locked ? ' locked' : '')); block.appendChild($('h3', 'cat-h', catTitle(ck, mode)));
       if (cfg.hint) block.appendChild($('p', 'cat-hint', cfg.hint));
+      if (sec === 'proposed' && allowRecommend && !locked && holdKeys(isFar, mode).indexOf(ck) >= 0) block.appendChild(buildLockRow(inst, sec, ck, block));
       const table = $('div', 'eq-table'); const hr = $('div', 'eq-row eq-head');
       cfg.inputs.forEach(f => hr.appendChild($('span', 'cell in-cell', f.label)));
       hr.appendChild($('span', 'cell in-cell', 'Condition / photo'));
@@ -6315,6 +6418,24 @@ const VENT = (function () {
         if (ck === 'fan') mkAdd('fanMin');
       }
       return block;
+    }
+    // The lock under a proposed table's title: there is no wall left to add more of it. Locked, Recommend sizing keeps the rows as typed, works out the pressure they need, and sizes the rest around it.
+    function buildLockRow(inst, sec, ck, block) {
+      const row = $('div', 'cat-lock'), btn = $('button', 'btn-lock'), note = $('span', 'lock-note'), on = () => !!(inst.holds && inst.holds[ck]);
+      btn.type = 'button';
+      const paint = () => { const l = on(); btn.textContent = l ? '🔒 Locked' : '🔓 Lock'; btn.setAttribute('aria-pressed', l ? 'true' : 'false'); block.classList.toggle('held', l); note.className = 'lock-note';
+        btn.title = l ? 'Click to release. Recommend sizing will size this table again.' : 'Keep this table as typed because there is no room to add more. Recommend sizing then works out the pressure it needs and sizes everything else around it.';
+        note.textContent = l ? 'Kept as typed. Recommend sizing works out the pressure it needs, then sizes everything else again.' : ''; };
+      btn.addEventListener('click', () => {
+        if (!on() && !hasEquip(inst.rows[sec][ck])) { note.className = 'lock-note lock-warn'; note.textContent = 'Type what is there first (a quantity), then lock it.'; return; }
+        setHold(inst, ck, !on()); paint(); paintHeldSp(inst, sec, ck); persist(); schedule();
+      });
+      paint(); row.appendChild(btn); row.appendChild(note); return row;
+    }
+    // the pressure box of a locked table is read-only (Recommend sizing sets it); releasing the lock puts the old value back
+    function paintHeldSp(inst, sec, k) {
+      const r = RES[sec + '.spin.' + k]; if (!r) return; const l = sec === 'proposed' && !!(inst.holds && inst.holds[k]);
+      r.input.readOnly = l; r.w.classList.toggle('sp-held', l); if (r.tag) r.tag.hidden = !l; const v = inst.sp[sec][k]; r.input.value = v != null ? v : ''; r.input.classList.remove('bad-in');
     }
     function totalSlot(sec, key, label, unit) { const d = $('div', 'cat-total'); d.appendChild($('span', 'ct-label', label)); const v = $('span', 'ct-val'); const line = $('div', 'ct-line'); line.appendChild(v); line.appendChild($('span', 'ct-unit', unit)); d.appendChild(line); RES[sec + '.tot.' + key] = v; return d; }
     function populateSelect(sel, items, current) { sel.innerHTML = ''; const b = $('option', null, '—'); b.value = ''; sel.appendChild(b); items.forEach(it => { const o = $('option', null, it); o.value = it; if (it === current) o.selected = true; sel.appendChild(o); }); if (current && items.indexOf(current) === -1) { const o = $('option', null, current); o.value = current; o.selected = true; sel.appendChild(o); } sel.value = current || ''; }
@@ -6474,7 +6595,7 @@ const VENT = (function () {
     return hits.find(c => c.where === 'team') || hits[0] || null;   // the team's copy matters most
   }
 
-  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, assess, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
+  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, assess, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
 })();
 
 const TEAM_CONFIG = {
