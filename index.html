@@ -5143,16 +5143,30 @@ const VENT = (function () {
     const heldTotal = k => { const rows = blankRows(); rows[k] = pr[k]; return computeSection(bSpec, sp, rows, limits).totals[k] || 0; };   // what the typed rows of a locked category pass at the pressure in its box
 
     // --- fan max target: intersect the applicable constraint windows (per-head ∩ air-exchange ∩ air-speed) ---
-    const iv = [];
-    if (inv > 0 && limits.flowMax) iv.push([limits.flowMax[0] * inv, limits.flowMax[1] * inv]);
-    if (vol > 0 && limits.airExchangeSec) iv.push([vol * 60 / limits.airExchangeSec[1], vol * 60 / limits.airExchangeSec[0]]);
+    //     When the windows do not overlap a NEGATIVE barn is sized to the CFM-per-pig goal. A POSITIVE barn that has an air speed goal is sized to air speed and air exchange instead and the CFM-per-pig range gives way
+    //     (Dennis, 2026-12-01: "which air speed target applies?" "Air speed and air exchange"); when those two do not overlap either (a wide cross-vent barn: the air speed goal asks for several times the
+    //     air-exchange flow) it is sized to air exchange, at the end of its window nearest the air speed goal, and says so. A positive barn with no air speed goal (farrowing, wean, or the goal cleared) keeps the per-pig rule. ---
+    const goalWin = { pig: null, exch: null, speed: null };
+    if (inv > 0 && limits.flowMax) goalWin.pig = [limits.flowMax[0] * inv, limits.flowMax[1] * inv];
+    if (vol > 0 && limits.airExchangeSec) goalWin.exch = [vol * 60 / limits.airExchangeSec[1], vol * 60 / limits.airExchangeSec[0]];
     if (!isFar && limits.airSpeed) {
       const cross = inst.building.crossVent || 'No', center = inst.building.centerTunnel || 'No';
       const csa = (cross === 'Yes' && center === 'No') ? L * H : (center === 'Yes' && cross === 'No') ? W * H * 2 : W * H;
-      if (csa > 0) iv.push([limits.airSpeed[0] * csa, limits.airSpeed[1] * csa]);
+      if (csa > 0) goalWin.speed = [limits.airSpeed[0] * csa, limits.airSpeed[1] * csa];
     }
-    let lo = -Infinity, hi = Infinity; iv.forEach(([a, b]) => { lo = Math.max(lo, a); hi = Math.min(hi, b); });
-    const targetMax = (iv.length && lo <= hi) ? (lo + hi) / 2 : (inv > 0 && limits.flowMax ? mid(limits.flowMax) * inv : (vol > 0 && limits.airExchangeSec ? vol * 60 / mid(limits.airExchangeSec) : 0));
+    const iv = [goalWin.pig, goalWin.exch, goalWin.speed].filter(Boolean), overlap = ws => ws.reduce((o, w) => [Math.max(o[0], w[0]), Math.min(o[1], w[1])], [-Infinity, Infinity]);
+    let [lo, hi] = overlap(iv), targetMax, posBasis = null, pigKept = false;   // posBasis: null, or what a positive barn was sized to when the goals contradict ('both' = air speed and air exchange, 'exch' = air exchange alone because they contradict each other too, 'speed' = air speed alone)
+    const conflict = iv.length > 1 && lo > hi;
+    if (iv.length && lo <= hi) targetMax = (lo + hi) / 2;
+    else if (POSM && goalWin.speed) {
+      const gov = [goalWin.exch, goalWin.speed].filter(Boolean), g = overlap(gov);
+      if (g[0] <= g[1]) { [lo, hi] = g; targetMax = (lo + hi) / 2; posBasis = gov.length > 1 ? 'both' : 'speed'; }
+      else {   // air speed contradicts air exchange: stay inside the air exchange window, and inside the CFM-per-pig range too when the two overlap (it only gives way where it has to), at the end nearest the air speed goal
+        const pe = overlap([goalWin.exch, goalWin.pig].filter(Boolean)), base = pe[0] <= pe[1] ? pe : goalWin.exch; pigKept = !!goalWin.pig && pe[0] <= pe[1];
+        [lo, hi] = base; targetMax = goalWin.speed[0] > base[1] ? base[1] : base[0]; posBasis = 'exch';
+      }
+    }
+    else targetMax = (inv > 0 && limits.flowMax ? mid(limits.flowMax) * inv : (vol > 0 && limits.airExchangeSec ? vol * 60 / mid(limits.airExchangeSec) : 0));
     const targetMin = (inv > 0 && limits.flowMin) ? mid(limits.flowMin) * inv : targetMax * 0.1;
 
     // --- the "Counts" box on the proposed fan rows (Dennis: a toggle for whether the min vent fans count). STIR fans (box off, no min stage) are the user's own entries: they stay as typed, are not sized and add
@@ -5385,8 +5399,15 @@ const VENT = (function () {
     if ((type === 'Gestation' || type === 'Breeding') && inv > 0 && L > 0 && W > 0 && L * W / inv < 16) warn('Only ' + (L * W / inv).toFixed(1) + ' sq ft of floor per sow — below the ~16 sq ft a stall plus half the alley needs. Check the head count or the dimensions.');
     if (isFar && inv > 0 && L > 0 && W > 0 && L * W / inv < 55) warn('Only ' + (L * W / inv).toFixed(0) + ' sq ft per crate — published farrowing rooms run about 55–70. Check the crate count or the room size.');
     const outs = []; [['airExch', 'air exchange'], ['perHeadMax', 'max CFM/pig'], ['perHeadMin', 'min CFM/pig'], ['airSpeed', 'air speed']].forEach(([k, l]) => { const r = res.ranges[k]; if (r && (r.s === 'low' || r.s === 'high')) outs.push(l + ' ' + r.label.toLowerCase()); });
-    if (outs.length) {
-      if (iv.length > 1 && lo > hi) warn('The CFM/pig, air-exchange and air-speed targets contradict each other for this building size and head count, so no fan count can meet all of them — sized to the CFM/pig target (' + outs.join('; ') + ').' + (!isFar && limits.airSpeed && L > 0 ? ' (In an end-to-end tunnel the air exchange time is 60 × length ÷ air speed, so at ' + limits.airSpeed[0] + '–' + limits.airSpeed[1] + ' fpm a ' + Math.round(L) + ' ft barn runs ' + Math.round(60 * L / limits.airSpeed[1]) + '–' + Math.round(60 * L / limits.airSpeed[0]) + ' s, against the ' + limits.airExchangeSec[0] + '–' + limits.airExchangeSec[1] + ' s target.)' : '') + ' Check the dimensions and inventory.');
+    if (posBasis) {   // a positive barn whose goals contradict: say which ones it was sized to (CFM per pig gives way; air speed also gives way when it contradicts air exchange)
+      const pigOnly = outs.every(o => /CFM\/pig/.test(o)), basisTxt = posBasis === 'both' ? 'the air speed and air exchange goals' : posBasis === 'speed' ? 'the air speed goal' : 'the air exchange goal';
+      if (posBasis === 'exch') warn('The air speed goal and the air exchange goal contradict each other for this building (air speed ' + limText(limits.airSpeed) + ' ft/min would need at least ' + fmt(goalWin.speed[0]) + ' CFM, the air exchange goal asks for ' + fmt(goalWin.exch[0]) + '–' + fmt(goalWin.exch[1]) + ' CFM), so no fan count can meet both. In a positive barn these two come before CFM per pig, so it was sized to ' + basisTxt + ', ' + (pigKept ? 'inside the CFM per pig range too, ' : '') + 'at the end of its range nearest the air speed goal' + (outs.length ? ' (' + outs.join('; ') + ')' : '') + '. Check the dimensions, cross vent and center tunnel settings.');
+      else if (outs.length && pigOnly) info('The CFM/pig, air-exchange and air-speed goals cannot all be met for this building size and head count. In a positive barn air speed and air exchange come first, so the fans were sized to ' + basisTxt + ' and CFM per pig gives way (' + outs.join('; ') + ').');
+      else if (outs.length) warn('The CFM/pig, air-exchange and air-speed goals cannot all be met for this building size and head count, so the fans were sized to ' + basisTxt + ' (CFM per pig gives way), but the nearest practical fan count still misses: ' + outs.join('; ') + '. Adjust a fan quantity by hand.');
+      else info('The CFM/pig, air-exchange and air-speed goals cannot all be met for this building size and head count. In a positive barn air speed and air exchange come first, so the fans were sized to ' + basisTxt + '; CFM per pig gives way.');
+    }
+    else if (outs.length) {
+      if (conflict) warn('The CFM/pig, air-exchange and air-speed targets contradict each other for this building size and head count, so no fan count can meet all of them — sized to the CFM/pig target (' + outs.join('; ') + ').' + (!isFar && limits.airSpeed && L > 0 ? ' (In an end-to-end tunnel the air exchange time is 60 × length ÷ air speed, so at ' + limits.airSpeed[0] + '–' + limits.airSpeed[1] + ' fpm a ' + Math.round(L) + ' ft barn runs ' + Math.round(60 * L / limits.airSpeed[1]) + '–' + Math.round(60 * L / limits.airSpeed[0]) + ' s, against the ' + limits.airExchangeSec[0] + '–' + limits.airExchangeSec[1] + ' s target.)' : '') + ' Check the dimensions and inventory.');
       else warn('Out of range: ' + outs.join('; ') + ' — the nearest practical fan count doesn’t land in range; adjust a fan quantity by hand.');
     }
     [['inlet', 'Inlets'], ['inletFilter', 'Inlet filters'], ['coolCell', 'Cool cells'], ['filter', 'Filter bank'], ['soffit', 'Soffit'], ['shutter', POSM ? 'Max vent shutters' : 'Shutters'], ['damper', 'Min vent dampers']].forEach(([k, l]) => {
