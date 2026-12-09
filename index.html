@@ -532,6 +532,7 @@ table.pcond td.lcol{white-space:normal}
 .rsvg text.rval{font-weight:700;font-size:12px}
 .rsvg text.rval.ok{fill:#1a8f4c}
 .rsvg text.rval.bad{fill:#c0392b}
+.rsvg text.rval.warn{fill:#b9770b}
 .rsvg text.rval.na{fill:#6b7785}
 .rleg{font-size:11.5px;color:#444;margin:2px 0 4px}
 .rleg .lg-c,.rleg .lg-d{display:inline-block;width:11px;height:11px;background:#666;vertical-align:-1px;margin-right:3px}
@@ -4830,7 +4831,10 @@ const VENT = (function () {
   function resolveAllPhotos(config, done) { const rows = []; eachPhotoRow(config, r => rows.push(r)); const map = {}; let pending = rows.length; if (!pending) return done(map); rows.forEach(r => resolvePhoto(r.photo, d => { if (d) map[r.photo] = d; if (--pending === 0) done(map); })); }
 
   /* ---- audit assessment (shared by the status banner, dashboard summary, and report) ---- */
-  function assess(res) {
+  // A pad whose check passes but that runs faster than REC.padMaxFpm (checks.coolCell.fast). It counts against the PROPOSED side only (Dennis, 2026-12-09: "yes, needs attention"):
+  // a design should not be called "Meets targets" with a pad that fast, while the barn as installed keeps going by its checks alone. A pad that does not pass is already "undersized".
+  const padTooFast = c => !!(c && c.cap > 0 && c.ref > 0 && c.ok && c.fast);
+  function assess(res, proposed) {
     if (!(res.totals.fanMax > 0)) return { incomplete: true, issues: [], missing: [] };
     const issues = [];
     const rng = (r, label) => { if (r && (r.s === 'low' || r.s === 'high')) issues.push(label + ' (' + r.label.toLowerCase() + ')'); };
@@ -4844,6 +4848,7 @@ const VENT = (function () {
     (res.mode === POS ? [['inlet', 'inlets', true], ['coolCell', 'cool cells', false], ['filter', 'filter bank', false], ['shutter', 'max vent shutters', false], ['damper', 'min vent dampers', false]]
       : [['inlet', 'inlets', true], ['inletFilter', 'inlet filters', false], ['coolCell', 'cool cells', false], ['filter', 'filter bank', false], ['soffit', 'soffit', false], ['shutter', 'shutters', false]])
       .forEach(([k, l, required]) => { const c = res.checks[k]; if (!c) return; if (!(c.cap > 0)) { if (required) issues.push('no ' + l + ' recorded'); else missing.push(l); } else if (c.ref > 0 && !c.ok) issues.push(l + ' undersized'); });
+    if (proposed && padTooFast(res.checks.coolCell)) issues.push('cool cell pad too fast (' + Math.round(res.checks.coolCell.fpm) + ' ft/min)');
     return { incomplete: false, issues, missing };
   }
   // Fan reduction % and head loss for one barn: the barn's own value when it has one (personal build sets these per barn),
@@ -4897,7 +4902,7 @@ const VENT = (function () {
     scenario = scenario || 'existing';
     const barns = []; const types = (config && config.types) || D.meta.barns;
     types.forEach(type => (((config && config.instances) || {})[type] || []).forEach(inst => {
-      const a = assess(evalScenario(config, type, inst, scenario));
+      const a = assess(evalScenario(config, type, inst, scenario), scenario === 'proposed');
       const cb = comboOf(inst);
       barns.push(Object.assign({ type, name: dname(inst), status: statusOf(a), issues: a.issues, repairs: scenario === 'existing' ? countRepairs(inst) : 0 }, cb ? { group: cb.id } : {}));
     }));
@@ -4907,6 +4912,8 @@ const VENT = (function () {
     return { barns, counts: { total: units.length, ok: units.filter(x => x.status === 'ok').length, bad: units.filter(x => x.status === 'bad').length, incomplete: units.filter(x => x.status === 'incomplete').length, repairs: units.reduce((s, b) => s + b.repairs, 0), needRepair: units.filter(b => b.repairs > 0).length } };
   }
 
+  // a run of ft feet of pad is built as this many cool cells (a cell is usually REC.padCellMaxFt or shorter), each about `each` ft
+  function padCells(ft) { const n = Math.max(1, Math.ceil(ft / REC.padCellMaxFt - 1e-9)); return { cells: n, each: ft / n }; }
   // the wall a barn has for cool cells / filter bank: both sidewalls of a barn (plus the end wall opposite the fans in a barn shorter than REC.longBarnFt), the long outside wall of a farrowing building
   function padWallFt(inst) {
     const isFar = inst.type === 'far', b = inst.building || {}, L = num(b.length), W = num(b.width), R = isFar ? Math.max(1, num(b.rooms) || 1) : 1, pigL = num(b.pigLength);
@@ -5025,7 +5032,7 @@ const VENT = (function () {
         if (pi >= 0) {
           const pr = pRows[pi], vP = prop.rows.coolCell[pi].vel, exRows = (inst.rows.existing.coolCell || []).filter(r => r && num(r.lenFt) > 0 && num(r.htFt) > 0);
           const differs = (H != null && exRows.some(r => Math.abs(num(r.htFt) - H) > 1e-9)) || (pr.name && !exRows.some(r => r.name === pr.name));   // not the cells in the barn: another height, or a model that is not in it
-          if (differs || sides) sizes.forEach(u => { const unit = vP * u.h, n = Math.ceil(need / div / unit - 1e-9), text = (sides ? 'replace the side pads with ' : 'replace them with ') + tr(n) + ' ft of cool cell, ' + tr(u.h) + ' ft tall' + (pr.name ? ' (' + pr.name + ')' : '') + (sides ? ', on each side' : ''); if (!padReplace.some(o => o.text === text)) padReplace.push({ replace: true, n, unit, text, totalFt: (sides ? sides.len : 0) + div * n }); });   // all new pads: n feet (per side with an end pad) of the PROPOSED pad model, at each height in the barn
+          if (differs || sides) sizes.forEach(u => { const unit = vP * u.h, n = Math.ceil(need / div / unit - 1e-9), text = (sides ? 'replace the side pads with ' : 'replace them with ') + tr(n) + ' ft of cool cell, ' + tr(u.h) + ' ft tall' + (pr.name ? ' (' + pr.name + ')' : '') + (sides ? ', on each side' : ''); if (!padReplace.some(o => o.text === text)) padReplace.push({ replace: true, n, unit, text, totalFt: (sides ? sides.len : 0) + div * n, cells: padCells(n).cells }); });   // all new pads: n feet (per side with an end pad) of the PROPOSED pad model, at each height in the barn
         }
       }
       if (!covered) {
@@ -5036,7 +5043,7 @@ const VENT = (function () {
           // keep and add: one existing piece = one option, said inline ("keep the 4 AP ACI-2-4000 and add 1 inlet (AP ACI-2-4000)"); else a heading over the group's choices
           const haves = replace ? pcs.map(u => u.haveText(u.haveN)).filter((t, i, a) => a.indexOf(t) === i) : [], keep = 'keep the ' + (haves.length === 1 ? haves[0] : 'existing') + ' and add', inline = replace && !pcs[0].listed && sizes.length === 1;
           if (replace && !inline) head = { head: keep };
-          pcs.forEach(u => { const n = Math.ceil(gap / div / u.unit - 1e-9); options.push(Object.assign({ n, unit: u.unit, text: (inline ? keep + ' ' : k === 'coolCell' && padReplace.length ? 'keep the existing pads and add ' : '') + words([{ u, n }], shared) + (sides ? ', on each side' : '') }, k === 'coolCell' ? { totalFt: (sides ? sides.len : 0) + exLen + div * n } : {}, head)); });
+          pcs.forEach(u => { const n = Math.ceil(gap / div / u.unit - 1e-9); options.push(Object.assign({ n, unit: u.unit, text: (inline ? keep + ' ' : k === 'coolCell' && padReplace.length ? 'keep the existing pads and add ' : '') + words([{ u, n }], shared) + (sides ? ', on each side' : '') }, k === 'coolCell' ? { totalFt: (sides ? sides.len : 0) + exLen + div * n, cells: padCells(n).cells } : {}, head)); });
           const m = MIXABLE[k] && pcs.length > 1 ? bestMix(pcs, gap / div) : null;
           if (m) options.push(Object.assign({ mix: true, n: m.n, total: m.total, parts: m.parts.map(p => ({ n: p.n, unit: p.u.unit })), text: words(m.parts, shared) + (sides ? ', on each side' : '') }, head));
         });
@@ -5118,6 +5125,7 @@ const VENT = (function () {
     soffitMaxWidthIn: 12,      // widen the slot up to this before running out of eave (CF's real designs: 7 in.)
     padFaceFpm: 260,           // pad design velocity at max flow: published 250–350 fpm for 6 in. pads (OMAFRA, UGA; PIC allows 400); JEG's C23 and M1 plans run ≈230, CF's workbook Gestation ≈280
     padMaxFpm: 350,            // the fastest a pad should run at max flow (the top of the published 250–350 fpm); above it the pad check says "too fast" even when it passes at the pressure in its box
+    padCellMaxFt: 75,          // one cool cell is "usually under 75 ft" (Dennis, 2026-12-09), so a long run of pad is several cells; only said in the cool cell "To add" line
     padHeightFt: 6,            // every CelDek pad in JEG's C23 remodel is 6 ft tall (CF's workbook examples use 5)
     filterStackHigh: 3,        // FASeal M frame 3H × 2W: 24 in. filters stacked 3 high = a 6 ft opening, the same height as the pad
     filterWallAllowance: 1.09, // frame posts / piers: 336 filters = 224 ft of 4 ft frames but 243.5 ft of filter bank on C23
@@ -5582,14 +5590,14 @@ const VENT = (function () {
     { k: 'airExchMin', lim: 'airExchMin', label: 'Time to replace the barn’s air, minimum ventilation', name: 'Minimum air exchange', ph: ['Air is replaced too quickly at minimum ventilation', 'Air is replaced too slowly at minimum ventilation'], unit: 'min', dec: 1, words: ['too short', 'too long'], sw: ['too fast', 'too slow'], val: t => t.airExchMin },
     { k: 'spCalc', lim: 'spCalc', label: 'Pressure the fans work against', name: 'Fan pressure', ph: ['The pressure the fans work against is too low', 'The pressure the fans work against is too high'], unit: 'in. w.c.', dec: 3, words: ['too low', 'too high'], sw: ['too low', 'too high'], val: t => t.spCalc }];
   const PART_NAMES = { inlet: 'Air inlets', inletFilter: 'Inlet filters', coolCell: 'Cool cells', filter: 'Filter bank', soffit: 'Soffit openings', shutter: 'Shutters', damper: 'Min-vent dampers' };
-  const RC = { ok: '#1a8f4c', bad: '#c0392b', na: '#9aa6b2', band: '#cfeedd', track: '#e6ecf0', ink: '#2b3b43', mute: '#6b7785', brand: '#426170', blue: '#36BAF2', pen: '#e6edf1' };
+  const RC = { ok: '#1a8f4c', bad: '#c0392b', warn: '#b9770b', na: '#9aa6b2', band: '#cfeedd', track: '#e6ecf0', ink: '#2b3b43', mute: '#6b7785', brand: '#426170', blue: '#36BAF2', pen: '#e6edf1' };
   let svgUid = 0;
   function summaryModel(config, meta) {
     config = config || {}; meta = meta || {};
     const st = meta.siteType, designSite = st === 'proposed', out = { designSite, barns: [] };
     (config.types || D.meta.barns).forEach(type => ((config.instances || {})[type] || []).forEach(inst => {
       const isFar = inst.type === 'far', rooms = num(inst.building.rooms) || 1, lim = limitsOf(type, inst);
-      const ex = evalScenario(config, type, inst, 'existing'), pr = evalScenario(config, type, inst, 'proposed'), aEx = assess(ex), aPr = assess(pr);
+      const ex = evalScenario(config, type, inst, 'existing'), pr = evalScenario(config, type, inst, 'proposed'), aEx = assess(ex), aPr = assess(pr, true);
       const showEx = !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0))), showPr = designSite || !aPr.incomplete;   // the report's own rule for which sides are on the page
       const mk = (key, res, a) => {
         const label = key === 'existing' ? 'As installed' : (designSite ? 'Proposed design' : 'Proposed remodel'), reasons = [], shorts = [], bullets = [];
@@ -5597,7 +5605,8 @@ const VENT = (function () {
         GOAL_DEFS.forEach(g => { const r = res.ranges[g.k]; if (r && (r.s === 'low' || r.s === 'high')) { const i = r.s === 'low' ? 0 : 1; reasons.push(g.label + ' is ' + g.words[i] + ': ' + f(g.val(res.totals), g.dec) + ' ' + g.unit + ' against a goal of ' + limText(lim[g.lim]) + '.'); shorts.push(g.name + ' ' + g.sw[i]); bullets.push(g.ph[i] + ': ' + f(g.val(res.totals), g.dec) + ' ' + g.unit + ' (goal ' + limText(lim[g.lim]) + ').'); } });
         CHECK_ROWS.forEach(([k]) => { const c = res.checks[k]; if (!c) return; const nm = k === 'shutter' ? shutterName([res.mode]) : PART_NAMES[k];
           if (k === 'inlet' && !(c.cap > 0)) { reasons.push('No air inlets are recorded.'); shorts.push('No air inlets'); bullets.push('No air inlets are recorded.'); }
-          else if (c.cap > 0 && c.ref > 0 && !c.ok) { const t = nm + (k === 'filter' ? ' is' : ' are') + ' too small: they can pass ' + Math.round(c.cap / c.ref * 100) + '% of what is needed.'; reasons.push(t); bullets.push(t); shorts.push(nm + ' too small'); } });
+          else if (c.cap > 0 && c.ref > 0 && !c.ok) { const t = nm + (k === 'filter' ? ' is' : ' are') + ' too small: they can pass ' + Math.round(c.cap / c.ref * 100) + '% of what is needed.'; reasons.push(t); bullets.push(t); shorts.push(nm + ' too small'); }
+          else if (key === 'proposed' && k === 'coolCell' && padTooFast(c)) { const t = 'The cool cell pads run too fast: ' + Math.round(c.fpm) + ' ft/min through the pad (a pad should run ' + REC.padMaxFpm + ' ft/min or less).'; reasons.push(t); bullets.push(t); shorts.push('Cool cell pad too fast'); } });
         const status = a.incomplete ? { cls: 'na', label: 'No fans recorded yet' } : a.issues.length ? { cls: 'bad', label: key === 'existing' ? 'Under-ventilated' : 'Needs attention' } : { cls: 'ok', label: key === 'existing' ? 'Adequate as installed' : 'Meets targets' };
         return { key, label, mode: res.mode, res, a, status, reasons, shorts, bullets, missing: (!a.incomplete && a.missing) || [] };
       };
@@ -5605,7 +5614,7 @@ const VENT = (function () {
       const goals = [];
       GOAL_DEFS.forEach(g => { const l = lim[g.lim]; if (!g.core && !l) return; const pts = scn.map(s => ({ key: s.key, v: g.val(s.res.totals), s: (s.res.ranges[g.k] || {}).s || 'na' })); if (pts.every(p => p.v == null || !isFinite(p.v))) return; goals.push({ k: g.k, label: g.label, unit: g.unit, dec: g.dec, lo: l ? l[0] : null, hi: l ? l[1] : null, pts }); });
       const parts = [];
-      CHECK_ROWS.forEach(([k]) => { const items = scn.filter(s => s.res.checks[k]).map(s => { const c = s.res.checks[k]; return { key: s.key, cap: c.cap, ref: c.ref, pct: c.ref > 0 ? c.cap / c.ref : null, ok: !!c.ok, none: !(c.cap > 0), typed: !!c.typed }; });
+      CHECK_ROWS.forEach(([k]) => { const items = scn.filter(s => s.res.checks[k]).map(s => { const c = s.res.checks[k]; return { key: s.key, cap: c.cap, ref: c.ref, pct: c.ref > 0 ? c.cap / c.ref : null, ok: !!c.ok, none: !(c.cap > 0), typed: !!c.typed, fast: s.key === 'proposed' && padTooFast(c) }; });   // fast: a pad that passes but runs too fast; drawn amber, and only on the side where it counts against the verdict
         if (!items.length || items.every(i => i.none)) return; parts.push({ k, label: k === 'shutter' ? shutterName(scn.map(s => s.mode)) : PART_NAMES[k], items }); });   // a part nothing is recorded for on any side is left out
       out.barns.push({ type, name: dname(inst), title: type + ' — ' + dname(inst), isFar, rooms, scn, goals, parts, repairs: meta.hideExisting ? 0 : countRepairs(inst),
         build: { l: num(inst.building.length), w: num(inst.building.width), h: num(inst.building.height), inv: num(inst.building.inventory) } });
@@ -5615,7 +5624,8 @@ const VENT = (function () {
   // small drawing helpers: a tick and a cross drawn as paths (so they print the same everywhere), an arrow, a fan
   const svgTick = (x, y, c) => '<path d="M' + (x - 4) + ' ' + y + 'l3 3.2l5.5-6.4" fill="none" stroke="' + c + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
   const svgCross = (x, y, c) => '<path d="M' + (x - 3.5) + ' ' + (y - 3.5) + 'l7 7M' + (x + 3.5) + ' ' + (y - 3.5) + 'l-7 7" fill="none" stroke="' + c + '" stroke-width="2" stroke-linecap="round"/>';
-  const svgMark = (kind, x, y, c) => kind === 'ok' ? svgTick(x, y, c) : kind === 'bad' ? svgCross(x, y, c) : '';
+  const svgBang = (x, y, c) => '<path d="M' + x + ' ' + (y - 5) + 'v6" fill="none" stroke="' + c + '" stroke-width="2" stroke-linecap="round"/><circle cx="' + x + '" cy="' + (y + 4.2) + '" r="1.3" fill="' + c + '"/>';   // "!" for a part that passes but is flagged
+  const svgMark = (kind, x, y, c) => kind === 'ok' ? svgTick(x, y, c) : kind === 'bad' ? svgCross(x, y, c) : kind === 'warn' ? svgBang(x, y, c) : '';
   const textW = (s, px) => String(s).length * (px || 11) * 0.56;
   const hatch = id => '<defs><pattern id="' + id + '" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="' + RC.bad + '"/><rect width="2.4" height="6" fill="#fff" opacity=".55"/></pattern></defs>';
   // ONE chart for all the goal bars of a barn: the label (name, then the detail and the goal) on the left, the bar on the right. The green band is the goal; a dot (as installed) or a diamond
@@ -5643,13 +5653,13 @@ const VENT = (function () {
   function partChartSvg(parts, two) {
     const W = 700, BX0 = 252, BW = 380, x100 = BX0 + BW / 1.5, rowH = 14, gap = 9, pid = 'hx' + (++svgUid); let y = 22, s = '';
     parts.forEach(p => {
-      p.items.forEach((it, i) => { const yy = y + i * rowH, col = it.pct == null ? RC.na : it.ok ? RC.ok : RC.bad;
+      p.items.forEach((it, i) => { const yy = y + i * rowH, kind = it.pct == null ? '' : it.fast ? 'warn' : it.ok ? 'ok' : 'bad', col = it.pct == null ? RC.na : kind === 'warn' ? RC.warn : it.ok ? RC.ok : RC.bad;
         if (i === 0) s += '<text class="rlab" x="0" y="' + (yy + 11) + '">' + escH(p.label) + '</text>';
         if (two) s += '<text class="rsub" x="' + (BX0 - 8) + '" y="' + (yy + 10) + '" text-anchor="end">' + (it.key === 'existing' ? 'As installed' : 'Proposed') + '</text>';
         s += '<rect x="' + BX0 + '" y="' + yy + '" width="' + BW + '" height="11" rx="3" fill="' + RC.track + '"/>';
         if (it.none) s += '<text class="rsub" x="' + (BX0 + 7) + '" y="' + (yy + 10) + '">none recorded</text>';
         else { const w = Math.max(3, Math.min(it.pct == null ? 0.3 : it.pct, 1.5) / 1.5 * BW); s += '<rect x="' + BX0 + '" y="' + yy + '" width="' + w.toFixed(1) + '" height="11" rx="3" fill="' + (it.ok || it.pct == null ? col : 'url(#' + pid + ')') + '"/>';
-          const label = it.pct == null ? '—' : Math.round(it.pct * 100) + '%'; s += '<text class="rval ' + (it.pct == null ? 'na' : it.ok ? 'ok' : 'bad') + '" x="' + (BX0 + BW + 12) + '" y="' + (yy + 10) + '">' + label + '</text>' + svgMark(it.pct == null ? '' : it.ok ? 'ok' : 'bad', BX0 + BW + 12 + textW(label, 12) + 12, yy + 6, col); } });
+          const label = it.pct == null ? '—' : Math.round(it.pct * 100) + '%'; s += '<text class="rval ' + (kind || 'na') + '" x="' + (BX0 + BW + 12) + '" y="' + (yy + 10) + '">' + label + '</text>' + svgMark(kind, BX0 + BW + 12 + textW(label, 12) + 12, yy + 6, col); } });
       y += p.items.length * rowH + gap; });
     const H = y + 2;
     return '<svg class="rsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Are the parts big enough?">' + hatch(pid) + s + '<line x1="' + x100.toFixed(1) + '" y1="14" x2="' + x100.toFixed(1) + '" y2="' + (H - 4) + '" stroke="' + RC.ink + '" stroke-width="1.3" stroke-dasharray="4 3"/><text class="rtick" x="' + x100.toFixed(1) + '" y="9" text-anchor="middle">100% = what is needed</text></svg>';
@@ -5816,7 +5826,7 @@ const VENT = (function () {
       h += '<div class="pbarn"><h2>' + esc(type) + ' — ' + esc(dname(inst)) + (isFar ? ' <span class="pbadge">per room</span>' : '') + '</h2>';
       h += '<p class="pbuild">' + (isFar ? 'Room ' : '') + fmt(bl, 1) + ' × ' + fmt(bw, 1) + ' × ' + fmt(bh, 1) + ' ft &middot; ' + fmt(bi) + (isFar ? ' head/room &middot; ' + fmt(rooms) + ' rooms' : ' head') + ' &middot; Cross vent: ' + (inst.building.crossVent || 'No') + ' &middot; Center tunnel: ' + (inst.building.centerTunnel || 'No') + (perBarnFactor ? ' &middot; Fan reduction: ' + frOf(config, inst) + '% (fan factor ' + fmt(1 - frOf(config, inst) / 100, 2) + ') &middot; Head loss: ' + fmt(hlOf(config, inst), 3) + ' in/100 ft &middot; Opening coeff.: ' + fmt(ocOf(config, inst), 2) : '') + '</p>';
       showEx = !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0)));   // hideExisting: a proposed site made in the app has no Existing side at all
-      const aEx = assess(ex), aPr = assess(pr);
+      const aEx = assess(ex), aPr = assess(pr, true);
       const showVerdict = (a, label, lang) => {
         const vd = verdict(a, label, lang);
         h += '<div class="pverdict ' + vd.cls + '">' + vd.txt + '</div>';
@@ -5873,7 +5883,7 @@ const VENT = (function () {
     const types = config.types || D.meta.barns, barns = [];
     types.forEach(type => ((config.instances || {})[type] || []).forEach(inst => {
       const isFar = inst.type === 'far', rooms = num(inst.building.rooms) || 1, ex = evalScenario(config, type, inst, 'existing'), pr = evalScenario(config, type, inst, 'proposed');
-      barns.push({ type, inst, isFar, rooms, ex, pr, aEx: assess(ex), aPr: assess(pr), showEx: !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0))) });   // the report's rule: a design with nothing installed drops "As installed"
+      barns.push({ type, inst, isFar, rooms, ex, pr, aEx: assess(ex), aPr: assess(pr, true), showEx: !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0))) });   // the report's rule: a design with nothing installed drops "As installed"
     }));
     const scen = b => (b.showEx ? [['As installed', b.ex, b.aEx, exLang, 'existing']] : []).concat([['Proposed', b.pr, b.aPr, prLang, 'proposed']]);
     const barnLabel = b => b.type + ' — ' + dname(b.inst) + (b.isFar ? ' (per room)' : '');
@@ -6785,6 +6795,11 @@ const VENT = (function () {
           const total = o => fmt(o.totalFt) + ' ft';
           if (over.length) body.appendChild($('span', 'ca-sub ca-est', over.length === r.options.length ? 'Wall space: no choice fits. The barn has about ' + fmt(r.wallFt) + ' ft of wall for cool cells and even the shortest choice makes ' + total(r.options.reduce((a, o) => o.totalFt < a.totalFt ? o : a)) + ' in all. Taller pads need less length.' : 'Wall space: not every choice fits. The barn has about ' + fmt(r.wallFt) + ' ft of wall for cool cells and the longest choice makes ' + total(r.options.reduce((a, o) => o.totalFt > a.totalFt ? o : a)) + ' in all.'));
         }
+        if (ck === 'coolCell' && !r.covered) {   // one cool cell is usually 75 ft or less (Dennis, 2026-12-09): say how many cells a long run is
+          const seen = {}, bits = [];
+          r.options.forEach(o => { if (o.cells > 1 && !seen[o.n]) { seen[o.n] = 1; bits.push(fmt(o.n) + ' ft is ' + o.cells + ' cells of about ' + fmt(o.n / o.cells) + ' ft'); } });
+          if (bits.length) body.appendChild($('span', 'ca-sub', 'A cool cell is usually ' + REC.padCellMaxFt + ' ft or less, so ' + (r.end ? 'on each side ' : '') + bits.join('; ') + '.'));
+        }
         if (r.beyond && r.beyond.length) body.appendChild($('span', 'ca-sub ca-est', 'Estimate: the existing fans are rated at ' + tr3(r.at) + ' in., past what their published tables cover (' + r.beyond.join('; ') + '). The last slope of each table is carried on, so treat this count as an estimate.'));
         if (r.lacking && r.lacking.length) body.appendChild($('span', 'ca-sub ca-est', 'The proposed side has no ' + r.lacking.join(', ') + ' recorded yet, so the fans are rated at ' + tr3(r.at) + ' in. In a positive barn the air always passes through them: the count changes once they are added (Recommend sizing fills them in).'));
         if (ck === 'coolCell') {
@@ -6840,7 +6855,7 @@ const VENT = (function () {
       if (RES.__status && dualStatus) {
         // one verdict per scenario shown: Existing is judged as installed, Proposed against the design targets
         const segs = scenarios.map(sec => {
-          const a = assess(scnRes[sec]), lbl = scnLabel[sec] || sec, prop = sec !== 'existing';
+          const prop = sec !== 'existing', a = assess(scnRes[sec], prop), lbl = scnLabel[sec] || sec;
           const miss = (a.missing && a.missing.length) ? ' <span class="bs-missing">· Not recorded: ' + a.missing.join(', ') + '</span>' : '';
           if (a.incomplete) return { cls: 's-na', html: '<b>' + lbl + ':</b> no fans recorded yet' };
           if (a.issues.length) return { cls: 's-bad', html: '<b>' + lbl + ': ⚠ ' + (prop ? 'Needs attention' : 'Under-ventilated') + '</b> — ' + a.issues.join(', ') + miss };
@@ -6879,7 +6894,7 @@ const VENT = (function () {
     return hits.find(c => c.where === 'team') || hits[0] || null;   // the team's copy matters most
   }
 
-  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, assess, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
+  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, assess, padCells, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
 })();
 
 const TEAM_CONFIG = {
