@@ -471,7 +471,7 @@ table.ptab thead th{background:#e8eef4;color:var(--brand-d);font-family:var(--fo
 table.ptab td.lcol,table.ptab th.lcol{width:30%;white-space:nowrap}
 .rok{color:var(--ok);font-weight:700}
 .rflag{color:var(--bad);font-weight:700}
-.rwarn{color:var(--warn);font-weight:700}
+.rwarn{color:var(--bad);font-weight:700}
 .rnone{color:var(--muted)}
 .pmissing{font-size:11px;color:#555;margin:-4px 0 9px;font-style:italic}
 .rpt-foot{font-size:10.5px;color:#555;margin-top:14px;border-top:1px solid var(--line);padding-top:8px;line-height:1.5}
@@ -479,9 +479,9 @@ table.ptab td.lcol,table.ptab th.lcol{width:30%;white-space:nowrap}
 .rpt-empty{color:var(--muted);font-size:14px;padding:20px 0}
 .pverdict{font-size:13px;font-weight:700;padding:7px 12px;border-radius:7px;margin:2px 0 9px;border:1px solid}
 .pverdict.v-ok{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
-.pverdict.v-bad{background:#fbf3e3;border-color:#e0b36a;color:var(--warn)}
+.pverdict.v-bad{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}
 .pverdict.v-na{background:#f0f2f4;border-color:var(--line);color:var(--muted)}
-.prepair{font-size:12px;font-weight:700;color:var(--warn);background:#fbf3e3;border:1px solid #e0b36a;border-radius:7px;padding:5px 11px;margin:-4px 0 9px}
+.prepair{font-size:12px;font-weight:700;color:var(--bad);background:var(--bad-bg);border:1px solid var(--bad);border-radius:7px;padding:5px 11px;margin:-4px 0 9px}
 table.pcond td.lcol{white-space:normal}
 .cpill{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid}
 .cpill.cok{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
@@ -508,11 +508,10 @@ table.pcond td.lcol{white-space:normal}
 .rg-sides{display:flex;flex-direction:column;gap:4px}
 .rg-side{display:flex;align-items:center;gap:10px}
 .rg-side .rst{flex:0 0 226px;box-sizing:border-box}
-.rg-short{font-size:11.5px;color:#444;line-height:1.35}
 .rst{display:inline-block;font-size:11.5px;padding:2px 10px;border-radius:999px;border:1px solid;white-space:nowrap}
 .rst .gl{font-style:normal;font-weight:700}
 .rst.ok{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
-.rst.bad{background:#fbf3e3;border-color:#e0b36a;color:var(--warn)}
+.rst.bad{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}
 .rst.na{background:#f0f2f4;border-color:var(--line);color:var(--muted)}
 .rverd{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 4px}
 .rcols{display:grid;gap:20px}
@@ -521,7 +520,7 @@ table.pcond td.lcol{white-space:normal}
 .rcol-h{font-family:var(--font-heading);font-size:12px;font-weight:700;color:var(--brand);border-bottom:1px solid var(--line);margin-bottom:4px;padding-bottom:2px}
 .rfind{font-size:12px;color:#222;margin:4px 0}
 .rfind.ok{color:var(--ok);font-weight:700}
-.rfind.warn{color:var(--warn);font-weight:700}
+.rfind.warn{color:var(--bad);font-weight:700}
 .rreasons{margin:2px 0 6px 16px;padding:0;font-size:12px;line-height:1.45;color:#222}
 .rmiss{font-size:11px;color:#555;font-style:italic;margin:0 0 4px}
 .rsvg{width:100%;height:auto;display:block;break-inside:avoid;page-break-inside:avoid}
@@ -532,7 +531,7 @@ table.pcond td.lcol{white-space:normal}
 .rsvg text.rval{font-weight:700;font-size:12px}
 .rsvg text.rval.ok{fill:#1a8f4c}
 .rsvg text.rval.bad{fill:#c0392b}
-.rsvg text.rval.warn{fill:#b9770b}
+.rsvg text.rval.warn{fill:#c0392b}
 .rsvg text.rval.na{fill:#6b7785}
 .rleg{font-size:11.5px;color:#444;margin:2px 0 4px}
 .rleg .lg-c,.rleg .lg-d{display:inline-block;width:11px;height:11px;background:#666;vertical-align:-1px;margin-right:3px}
@@ -776,9 +775,23 @@ table.pcond td.lcol{white-space:normal}
 .modal-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px}
 .modal-btns .btn-danger{font-family:var(--font-heading);font-weight:700;font-size:13.5px;color:#fff;background:var(--bad);border:none;border-radius:9px;padding:10px 16px;cursor:pointer}
 .modal-btns .btn-danger:hover{filter:brightness(.92)}
+/* the "How to use" manual: a longer dialog that scrolls inside the screen, its buttons kept in view */
+.modal.modal-help{max-width:640px;max-height:calc(100vh - 36px);overflow-y:auto}
+.help-steps{margin:4px 0 6px;padding-left:22px;font-size:14px;line-height:1.55}
+.help-steps li{margin:0 0 10px;padding-left:2px}
+.help-steps li::marker{font-weight:700;color:var(--brand)}
+.help-h{font-family:var(--font-heading);font-size:15px;color:var(--brand);margin:16px 0 6px}
+.help-tips{margin:0;padding-left:20px;font-size:13.5px;line-height:1.5;color:var(--muted,#5b6b73)}
+.help-tips li{margin:0 0 5px}
+.modal-help .modal-btns{position:sticky;bottom:-24px;background:#fff;margin:14px -26px -24px;padding:12px 26px 16px;border-top:1px solid var(--line)}
+.nav .btn.nav-help{font-weight:700}
+@media print{.modal-ov{display:none!important}}
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]) .modal{background:#26343b;color:#e6edf0}
   :root:not([data-theme="light"]) .modal-t{color:#e6edf0}
+  :root:not([data-theme="light"]) .help-h,:root:not([data-theme="light"]) .help-steps li::marker{color:#9fd3ea}
+  :root:not([data-theme="light"]) .help-tips{color:#b9c7ce}
+  :root:not([data-theme="light"]) .modal-help .modal-btns{background:#26343b;border-top-color:rgba(255,255,255,.15)}
 }
 
 /* ===== site kind and barn pressure (positive-pressure option) ===== */
@@ -908,7 +921,11 @@ filled(3) + filled(4) + filled(5) +                                             
       if (cells) rowsXml.push('<row r="' + (r + 1) + '">' + cells + '</row>');
     });
     const cols = (sh.cols || []).map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('');
-    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + (cols ? '<cols>' + cols + '</cols>' : '') + '<sheetData>' + rowsXml.join('') + '</sheetData></worksheet>';
+    // sh.header = the 1-based row that holds the column headings: it is frozen (with everything above it) so it stays in view, and sh.filter puts filter buttons on it (a schedule sheet)
+    const hdr = sh.header > 0 ? Math.floor(sh.header) : 0, hdrCells = hdr ? ((sh.rows || [])[hdr - 1] || []).length : 0, lastRow = (sh.rows || []).length;
+    const views = hdr ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="' + hdr + '" topLeftCell="A' + (hdr + 1) + '" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A' + (hdr + 1) + '" sqref="A' + (hdr + 1) + '"/></sheetView></sheetViews>' : '';
+    const filt = hdr && sh.filter && hdrCells ? '<autoFilter ref="A' + hdr + ':' + colName(hdrCells - 1) + Math.max(hdr, lastRow) + '"/>' : '';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + views + (cols ? '<cols>' + cols + '</cols>' : '') + '<sheetData>' + rowsXml.join('') + '</sheetData>' + filt + '</worksheet>';
   }
   function build(sheets) {
     const names = uniqueSheetNames(sheets.map(s => s.name)), files = [];
@@ -5590,7 +5607,8 @@ const VENT = (function () {
     { k: 'airExchMin', lim: 'airExchMin', label: 'Time to replace the barn’s air, minimum ventilation', name: 'Minimum air exchange', ph: ['Air is replaced too quickly at minimum ventilation', 'Air is replaced too slowly at minimum ventilation'], unit: 'min', dec: 1, words: ['too short', 'too long'], sw: ['too fast', 'too slow'], val: t => t.airExchMin },
     { k: 'spCalc', lim: 'spCalc', label: 'Pressure the fans work against', name: 'Fan pressure', ph: ['The pressure the fans work against is too low', 'The pressure the fans work against is too high'], unit: 'in. w.c.', dec: 3, words: ['too low', 'too high'], sw: ['too low', 'too high'], val: t => t.spCalc }];
   const PART_NAMES = { inlet: 'Air inlets', inletFilter: 'Inlet filters', coolCell: 'Cool cells', filter: 'Filter bank', soffit: 'Soffit openings', shutter: 'Shutters', damper: 'Min-vent dampers' };
-  const RC = { ok: '#1a8f4c', bad: '#c0392b', warn: '#b9770b', na: '#9aa6b2', band: '#cfeedd', track: '#e6ecf0', ink: '#2b3b43', mute: '#6b7785', brand: '#426170', blue: '#36BAF2', pen: '#e6edf1' };
+  const RC = { ok: '#1a8f4c', bad: '#c0392b', warn: '#c0392b', na: '#9aa6b2',   // the report has no amber: a pad that passes but is too fast is red like a failing part (it keeps its own "!" mark and a solid bar, not the hatching)
+    band: '#cfeedd', track: '#e6ecf0', ink: '#2b3b43', mute: '#6b7785', brand: '#426170', blue: '#36BAF2', pen: '#e6edf1' };
   let svgUid = 0;
   function summaryModel(config, meta) {
     config = config || {}; meta = meta || {};
@@ -5681,8 +5699,7 @@ const VENT = (function () {
     h += '<div class="rglance">';
     model.barns.forEach(b => {
       h += '<div class="rg-row"><div class="rg-name">' + escH(b.title) + (b.isFar ? ' <span class="pbadge">per room</span>' : '') + '</div><div class="rg-sides">';
-      b.scn.forEach(s => { const note = s.status.cls === 'ok' ? 'Every goal is met and every part is big enough.' : s.status.cls === 'na' ? 'Add the fans to check this barn.' : escH(s.shorts.slice(0, 2).join(', ')) + (s.shorts.length > 2 ? ' and ' + (s.shorts.length - 2) + ' more' : '');
-        h += '<div class="rg-side"><span class="rst ' + s.status.cls + '"><i class="gl">' + glyph(s.status.cls) + '</i> ' + escH(b.scn.length > 1 ? s.label + ': ' : '') + escH(s.status.label) + '</span><span class="rg-short">' + note + '</span></div>'; });
+      b.scn.forEach(s => { h += '<div class="rg-side"><span class="rst ' + s.status.cls + '"><i class="gl">' + glyph(s.status.cls) + '</i> ' + escH(b.scn.length > 1 ? s.label + ': ' : '') + escH(s.status.label) + '</span></div>'; });   // the status alone: the findings are on each barn's own page
       h += '</div></div>'; });
     return h + '</div><h2 class="rh2">How to read the charts</h2>' + legendSvg() + (extra || '') + '</div>';
   }
@@ -5999,6 +6016,97 @@ const VENT = (function () {
   }
   function exportXlsx(config, meta) {
     const model = exportModel(config, meta);
+    return { filename: model.filename, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: XLSXW.build(model.sheets), model };
+  }
+
+  /* ---- Equipment schedule (Matt, 2026-12-09: "an excel sheet for just the equipment, like a schedule in Revit") ----
+     Only the equipment, no checks, verdicts or assumptions: one row for every line recorded on the barn pages, so it can be sorted, filtered and counted.
+       "Equipment list": the count of each kind of equipment on the whole site (a quantity take-off), one row per mark, as installed and proposed apart;
+       one sheet per kind of equipment (fans, inlets, inlet filters, cool cells, filter bank, soffit, shutters, min vent dampers), headings on row 1 (frozen, with filter buttons), one row per line with its barn, side, make, model, size, quantity and capacity;
+       "Notes": the site, and how to read it.
+     A mark (F-1, I-1, CC-1 ...) is given to each distinct make + model + size, the same everywhere on the site (a Revit "type mark"); the app assigns them, they are for counting, not for the drawings.
+     A farrowing barn's fans, inlets, inlet filters, shutters and dampers are recorded for ONE room, so their total quantity is the quantity x the rooms; its cool cells, filter bank and soffit serve the whole building.
+     Cool cells and soffit are runs, counted in feet. Same sides rule as exportModel: a proposed site has the proposed side only, an existing site has both (what is recorded). It does no arithmetic of its own: capacities are the engine's. */
+  const SCHED = [['fan', 'Fans', 'F'], ['inlet', 'Inlets', 'I'], ['inletFilter', 'Inlet filters', 'IF'], ['coolCell', 'Cool cells', 'CC'], ['filter', 'Filter bank', 'FB'], ['soffit', 'Soffit', 'SO'], ['shutter', 'Shutters', 'SH'], ['damper', 'Min vent dampers', 'D']];
+  const SCHED_PER_ROOM = { fan: 1, inlet: 1, inletFilter: 1, shutter: 1, damper: 1 };   // a farrowing barn records these for one room
+  const SCHED_RUN = { coolCell: 1, soffit: 1 };                                         // counted in feet, not in pieces
+  function scheduleModel(config, meta) {
+    meta = meta || {}; config = config || {};
+    const S = XLSXW.S, st = meta.siteType, designSite = st === 'proposed', project = meta.project || '—', today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    const T = v => ({ v: v == null ? '' : String(v), s: S.TEXT }), N = (x, style) => ({ v: (x == null || !isFinite(x)) ? null : x, s: style }), head = labels => labels.map(l => ({ v: l, s: S.HEAD }));
+    const q = v => (v === '' || v == null || !isFinite(+v)) ? null : +v, n0 = v => (v === '' || v == null || !isFinite(+v) || !(+v > 0)) ? null : +v;
+    const COND = { ok: 'Working', repair: 'Needs repair', broken: 'Not working' };
+    const items = [], modes = [], types = config.types || D.meta.barns;
+    types.forEach(type => ((config.instances || {})[type] || []).forEach(inst => {
+      const isFar = inst.type === 'far', rooms = isFar ? Math.max(1, num(inst.building.rooms) || 1) : 1, cb = comboOf(inst), barn = type + ' — ' + dname(inst);
+      const ex = evalScenario(config, type, inst, 'existing'), pr = evalScenario(config, type, inst, 'proposed'), showEx = !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0)));
+      (showEx ? [['As installed', ex, 'existing']] : []).concat([['Proposed', pr, 'proposed']]).forEach(([scn, res, sc]) => { modes.push(res.mode); SCHED.forEach(([ck]) => (inst.rows[sc][ck] || []).forEach((r, i) => {
+        const rr = (res.rows[ck] || [])[i]; if (!r || !rr) return;
+        const it = { ck, scn, barn, make: '', series: '', model: '', w: null, h: null, lenFt: null, htFt: null, widthIn: null, qty: null, minQty: null, each: null, cap: null, minCfm: null, area: null, vel: null, fv: null, counted: null, pos: res.mode === POS,
+          cond: sc === 'existing' ? (COND[r.cond] || '') : '', per: isFar ? (SCHED_PER_ROOM[ck] ? 'Each of ' + rooms + ' room' + (rooms === 1 ? '' : 's') : 'Whole building') : (cb && cb.role !== 'far' ? 'This room' : 'Whole barn'), rooms: SCHED_PER_ROOM[ck] ? rooms : 1 };
+        if (ck === 'fan' && r.model) Object.assign(it, { make: r.mfg || '', series: r.series || '', model: r.model, qty: q(r.qty), minQty: q(r.minQty), each: rr.factored, cap: rr.total, minCfm: rr.minCFM, counted: rr.counted !== false });
+        else if (ck === 'inlet' && r.model) Object.assign(it, { make: r.mfg || '', model: r.model, qty: q(r.qty), each: rr.cfm, cap: rr.total });
+        else if ((ck === 'inletFilter' || ck === 'filter') && r.type) Object.assign(it, { make: r.mfg || '', model: r.type, w: n0(r.w), h: n0(r.h), qty: q(r.qty), each: rr.cfmEach, cap: rr.total, area: rr.area, fv: rr.fv });
+        else if (ck === 'coolCell' && r.name) Object.assign(it, { make: r.mfg || '', model: r.name, lenFt: n0(r.lenFt), htFt: n0(r.htFt), cap: rr.cap, area: rr.area, vel: rr.vel });
+        else if (ck === 'soffit' && r.type) Object.assign(it, { model: r.type, lenFt: n0(r.lenFt), widthIn: n0(r.widthIn), cap: rr.total });
+        else if ((ck === 'shutter' || ck === 'damper') && (r.number || r.lenFt)) Object.assign(it, { qty: n0(r.number), lenFt: n0(r.lenFt), widthIn: n0(r.widthIn), cap: rr.total });
+        else return;
+        it.total = SCHED_RUN[ck] ? it.lenFt : (it.qty != null ? it.qty * it.rooms : null);   // pieces in the building, or feet of run
+        it.size = ck === 'inletFilter' || ck === 'filter' ? (it.w && it.h ? it.w + ' × ' + it.h + ' in' : '') : ck === 'coolCell' ? (it.htFt ? it.htFt + ' ft tall' : '') : ck === 'soffit' ? (it.widthIn ? it.widthIn + ' in wide' : '')
+          : (ck === 'shutter' || ck === 'damper') ? [it.lenFt ? it.lenFt + ' ft' : '', it.widthIn ? it.widthIn + ' in wide' : ''].filter(Boolean).join(' × ') : '';
+        items.push(it);
+      })); });
+    }));
+    // marks: one for each distinct kind of equipment (its make, model and size, not its quantity or length), numbered in the order they first appear
+    const marks = {}, counts = {}, prefix = {}; SCHED.forEach(([ck, , p]) => { prefix[ck] = p; counts[ck] = 0; });
+    items.forEach(it => { const key = [it.ck, it.make, it.series, it.model, it.w, it.h, it.ck === 'coolCell' ? it.htFt : '', it.ck === 'soffit' ? it.widthIn : '', it.ck === 'shutter' || it.ck === 'damper' ? it.lenFt + 'x' + it.widthIn + (it.pos ? '+' : '') : ''].map(x => String(x == null ? '' : x).toLowerCase()).join('|');
+      if (!marks[key]) marks[key] = prefix[it.ck] + '-' + (++counts[it.ck]); it.mark = marks[key]; });
+    const shName = modes.length && modes.every(m => m === POS) ? 'Max vent shutters' : 'Shutters';
+    const catName = (ck, pos) => ck === 'shutter' ? (pos ? 'Max vent shutters' : 'Shutters') : SCHED.find(c => c[0] === ck)[1];   // the sheet is named for the kind of shutter when every side is positive; a row always says which it is
+
+    // ---- the equipment list: the count of each mark, as installed and proposed apart ----
+    const groups = [], gi = {};
+    items.forEach(it => { const k = it.scn + '|' + it.mark; if (!gi[k]) { gi[k] = { scn: it.scn, ck: it.ck, pos: it.pos, mark: it.mark, make: it.make, model: [it.series, it.model].filter(Boolean).join(' '), size: it.size, total: 0, any: false, pieces: 0 }; groups.push(gi[k]); } const g = gi[k]; g.pieces++; if (it.total != null) { g.total += it.total; g.any = true; } });
+    const order = ['As installed', 'Proposed'], cks = SCHED.map(c => c[0]);
+    groups.sort((a, b) => (order.indexOf(a.scn) - order.indexOf(b.scn)) || (cks.indexOf(a.ck) - cks.indexOf(b.ck)));
+    const list = [head(['Scenario', 'Category', 'Mark', 'Make', 'Model / type', 'Size', 'Total qty', 'Unit', 'Lines'])];
+    groups.forEach(g => list.push([T(g.scn), T(catName(g.ck, g.pos)), T(g.mark), T(g.make), T(g.model), T(g.size), N(g.any ? g.total : null, S.GEN), T(SCHED_RUN[g.ck] ? 'ft' : 'ea'), N(g.pieces, S.GEN)]));
+    if (!groups.length) list.push([T('No equipment is recorded yet.')]);
+    const sheets = [{ name: 'Equipment list', cols: [14, 18, 8, 22, 40, 20, 11, 7, 7], rows: list, header: 1, filter: true }];
+
+    // ---- one sheet for each kind of equipment that has rows ----
+    const common = [['Mark', 8, it => T(it.mark)], ['Barn', 30, it => T(it.barn)], ['Scenario', 13, it => T(it.scn)], ['Applies to', 18, it => T(it.per)]];
+    const tail = [['Condition', 14, it => T(it.cond)]];
+    const sizeCols = [['Make', 22, it => T(it.make)], ['Model', 40, it => T(it.model)]];
+    const qtyCols = [['Qty', 7, it => N(it.qty, S.GEN)], ['Total qty', 9, it => N(it.total, S.GEN)]];
+    const COLS = {
+      fan: common.concat([['Make', 22, it => T(it.make)], ['Series', 18, it => T(it.series)], ['Model', 34, it => T(it.model)]], qtyCols, [['Min qty', 8, it => N(it.minQty, S.GEN)], ['CFM each', 10, it => N(it.each, S.INT)], ['Total CFM', 11, it => N(it.cap, S.INT)], ['Min-stage CFM', 13, it => N(it.minCfm, S.INT)], ['In the max CFM', 14, it => T(it.counted === false && it.cap > 0 ? 'No (Counts box off)' : 'Yes')]], tail),
+      inlet: common.concat(sizeCols, qtyCols, [['CFM each', 10, it => N(it.each, S.INT)], ['Total CFM', 11, it => N(it.cap, S.INT)]], tail),
+      inletFilter: common.concat(sizeCols, [['Width, in', 10, it => N(it.w, S.GEN)], ['Height, in', 10, it => N(it.h, S.GEN)]], qtyCols, [['Face velocity, ft/min', 13, it => N(it.fv, S.INT)], ['CFM each', 10, it => N(it.each, S.INT)], ['Total CFM', 11, it => N(it.cap, S.INT)]], tail),
+      coolCell: common.concat(sizeCols, [['Length, ft', 10, it => N(it.lenFt, S.GEN)], ['Height, ft', 10, it => N(it.htFt, S.GEN)], ['Area, sq ft', 10, it => N(it.area, S.INT)], ['Velocity, ft/min', 12, it => N(it.vel, S.DEC1)], ['Capacity, CFM', 13, it => N(it.cap, S.INT)]], tail),
+      soffit: common.concat([['Type', 24, it => T(it.model)], ['Length, ft', 10, it => N(it.lenFt, S.GEN)], ['Width, in', 10, it => N(it.widthIn, S.GEN)], ['Capacity, CFM', 13, it => N(it.cap, S.INT)]], tail),
+      shutter: common.concat([['Kind', 16, it => T(it.ck === 'damper' ? 'Min vent damper' : it.pos ? 'Max vent shutter' : 'Shutter')], ['Qty', 7, it => N(it.qty, S.GEN)], ['Total qty', 9, it => N(it.total, S.GEN)], ['Length, ft', 10, it => N(it.lenFt, S.GEN)], ['Width, in', 10, it => N(it.widthIn, S.GEN)], ['Capacity, CFM', 13, it => N(it.cap, S.INT)]], tail)
+    };
+    COLS.filter = COLS.inletFilter; COLS.damper = COLS.shutter;
+    SCHED.forEach(([ck]) => { const mine = items.filter(i => i.ck === ck); if (!mine.length) return;
+      const cols = COLS[ck], rows = [head(cols.map(c => c[0]))].concat(mine.map(it => cols.map(c => c[2](it))));
+      sheets.push({ name: ck === 'shutter' ? shName : catName(ck), cols: cols.map(c => c[1]), rows, header: 1, filter: true }); });
+
+    // ---- notes ----
+    const notes = [[{ v: 'Equipment schedule', s: S.TITLE }]]; const meta2 = [['Site', project], ['Client', meta.client || '—'], ['Job No.', meta.jobNo || '—'], ['Date', meta.date || today], [meta.byLabel || 'Recorded by', meta.preparedBy || '—']];
+    if (st) meta2.push(['Site type', designSite ? 'Proposed site (new design)' : 'Existing site']);
+    meta2.forEach(([k, v]) => notes.push([{ v: k, s: S.BOLD }, { v: v, s: S.DEFAULT }])); notes.push(null);
+    ['One row for each line of equipment recorded on the barn pages' + (designSite ? ' (the proposed design).' : ': "As installed" is what is in the barn, "Proposed" is the design.') + ' The sheets have filter buttons, so they can be sorted and counted.',
+      'Marks (F-1, I-1, CC-1 …) are given by the app to each make, model and size, the same everywhere on the site. They are for counting; use your own marks on the drawings.',
+      'The Equipment list counts each mark across the whole site. Cool cells and soffit are runs, counted in feet; everything else in pieces.',
+      'A farrowing barn\'s fans, inlets, inlet filters, shutters and dampers are recorded for one room, so Total qty is Qty × the number of rooms. Its cool cells, filter bank and soffit are for the whole building. The CFM columns are for one room.',
+      'CFM each for fans is after the fan reduction. Capacities are worked out by the app at the pressures on each barn\'s page; the full Excel workbook has the checks and the assumptions behind them.'].forEach(t => notes.push([{ v: t, s: S.NOTE }]));
+    sheets.push({ name: 'Notes', cols: [26, 60], rows: notes });
+    const safe = String(project).replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'Site';
+    return { filename: 'Equipment schedule - ' + safe + '.xlsx', sheets, items };
+  }
+  function exportScheduleXlsx(config, meta) {
+    const model = scheduleModel(config, meta);
     return { filename: model.filename, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: XLSXW.build(model.sheets), model };
   }
 
@@ -6894,7 +7002,7 @@ const VENT = (function () {
     return hits.find(c => c.where === 'team') || hits[0] || null;   // the team's copy matters most
   }
 
-  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, assess, padCells, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
+  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, scheduleModel, exportScheduleXlsx, assess, padCells, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
 })();
 
 const TEAM_CONFIG = {
@@ -7387,6 +7495,7 @@ const SHELL = (function () {
     nav.appendChild(left);
     const right = el('div', 'nav-right');
     (opts.rightEls || []).forEach(e => right.appendChild(e));
+    const help = el('button', 'btn nav-help', '? How to use'); help.type = 'button'; help.title = 'A short guide to using this app'; help.addEventListener('click', showHelp); right.appendChild(help);
     right.appendChild(userMenu());
     nav.appendChild(right);
     return nav;
@@ -7498,15 +7607,46 @@ const SHELL = (function () {
   const syncChipHtml = sy => sy ? '<span class="sync sync-' + sy.k + '">' + sy.label + '</span>' + (sy.sub ? '<span class="sync-sub"></span>' : '') : '';
 
   /* ---- a small modal (plain text only) ---- */
-  function modal(title, paras, buttons) {
-    const ov = el('div', 'modal-ov'), box = el('div', 'modal'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
-    box.appendChild(el('h2', 'modal-t', title)); (paras || []).forEach(p => box.appendChild(el('p', 'modal-p', p)));
+  function modal(title, paras, buttons, opts) {
+    opts = opts || {};
+    const ov = el('div', 'modal-ov'), box = el('div', 'modal' + (opts.cls ? ' ' + opts.cls : '')); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.appendChild(el('h2', 'modal-t', title)); (paras || []).forEach(p => box.appendChild(el('p', 'modal-p', p))); if (opts.body) opts.body(box);   // opts.body adds more than paragraphs (the manual's numbered list)
     const row = el('div', 'modal-btns'); const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = e => { if (e.key === 'Escape') close(); };
     (buttons || []).forEach(b => { const x = el('button', 'btn-' + (b.kind || 'ghost'), b.label); x.type = 'button'; x.addEventListener('click', () => { close(); if (b.run) b.run(); }); row.appendChild(x); });
     box.appendChild(row); ov.appendChild(box); ov.addEventListener('click', e => { if (e.target === ov) close(); });
     document.addEventListener('keydown', onKey); document.body.appendChild(ov);
     const first = row.querySelector('button'); if (first) first.focus();
+  }
+
+  /* ---- "How to use" (Matt, 2026-12-09: a manual like the project kickoff form's "How this works") ----
+     Opens from the "How to use" button at the top of every page, and once by itself the first time someone with no sites opens the dashboard (store.helpSeen).
+     The steps follow the order of the work; the team step is only there when team sharing is on. Text only: no site data goes into it. */
+  const HELP_STEPS = [
+    ['Start a site.', 'Press “+ New site”. Say whether it is an Existing site (already built: you record what is there, then size a remodel) or a Proposed site (a new design), a sow or finishing site, and positive or negative pressure. Add the name, client and job number, and how many barns of each type.'],
+    ['Fill in each barn.', 'Each kind of barn has a tab (Gestation, Breeding, Farrowing and so on). Enter the building: length, width, height and the head it holds. A farrowing barn is entered for one room, with the number of rooms. A Combined barn is farrowing rooms plus an optional wean room and isolation room that share the hallway, the cool cells and the filter bank.'],
+    ['Record what is installed.', 'On an existing site, enter each fan, inlet, inlet filter, cool cell, filter bank, soffit and shutter under Existing. Type the make or model off the tag and the picker finds it, then add the quantity and sizes. Mark each one Working, Needs repair or Not working, and add a photo if you want one.'],
+    ['Design the proposed side.', 'Type what you plan to put in, or press “✨ Recommend sizing” and the app sizes the whole barn to its goals. Then change anything you like. If there is no wall left to add more of a table, press 🔓 Lock on it: Recommend sizing keeps it as typed, works out the pressure it needs and sizes the rest around it.'],
+    ['Read the results.', 'Each barn is compared with its goals (open “Targets” to change them for that barn). The checks say Sufficient or Insufficient, and “To add” under a proposed table says how much more to buy. A cool cell pad that runs too fast is flagged. The fan factor and static pressure are yours to set; the app calculates them until you type your own.'],
+    ['Make a report.', 'Press “🖨 Report / PDF”. The Summary is plain words and charts, a good one to give the client. “Summary and technical details” adds the numbers, assumptions and equipment behind the charts. Then print it or save it as a PDF.'],
+    ['Export to Excel.', 'Press “📊 Export to Excel” and choose. The full workbook has a Summary sheet and one sheet for each barn, with the checks and the assumptions. The equipment schedule is just the equipment, like a schedule in Revit: a list with the count of each item, then a sheet for each kind of equipment, ready to sort and filter.'],
+    ['Finish and keep it.', 'Your sites save on this device as you type. “✓ Mark complete” moves a finished site to Past sites, and “↺ Reopen site” brings it back. “⤓ Export” saves a backup file of the site and “⤒ Import” loads one.']
+  ];
+  const HELP_TEAM = ['Share with the team.', 'Press “⤒ Upload to team” to share a site. The dashboard shows whether each site is up to date with the team. If someone uploaded a newer version, “⤓ Get latest” brings it in. If you both changed the same site, you are asked which version to keep.'];
+  const HELP_TIPS = [
+    'A fan row has a Counts box. Untick it for a stir fan or any fan that should not add to the barn’s maximum CFM.',
+    'Static pressure boxes take 0 to 1 inch. Leave them alone to let the app calculate the pressure each side runs at.',
+    'On the dashboard, “incomplete” beside a site means a barn still has something left to fill in.'
+  ];
+  function showHelp() {
+    const steps = HELP_STEPS.slice(); if (teamOn()) steps.push(HELP_TEAM);
+    modal('How to use this app', ['A short tour, in the order the work goes. Open it again any time from the “How to use” button at the top.'], [{ label: 'Got it', kind: 'primary' }], {
+      cls: 'modal-help',
+      body: box => {
+        const ol = el('ol', 'help-steps'); steps.forEach(([t, d]) => { const li = el('li'); li.appendChild(el('b', null, t + ' ')); li.appendChild(document.createTextNode(d)); ol.appendChild(li); }); box.appendChild(ol);
+        box.appendChild(el('h3', 'help-h', 'Good to know')); const ul = el('ul', 'help-tips'); HELP_TIPS.forEach(t => ul.appendChild(el('li', null, t))); box.appendChild(ul);
+      }
+    });
   }
 
   /* ---- upload / download ---- */
@@ -7603,6 +7743,7 @@ const SHELL = (function () {
 
   function renderDashboard() {
     root.appendChild(topNav());
+    if (!store.helpSeen && !store.sites.length) { store.helpSeen = true; save(); showHelp(); }   // the manual opens by itself once, for someone with no sites of their own yet
     const main = el('div', 'ws');
     const team = teamOn();
 
@@ -7854,11 +7995,16 @@ const SHELL = (function () {
     const bState = el('button', 'btn', isPast(site) ? '↺ Reopen site' : '✓ Mark complete'); bState.title = isPast(site) ? 'Move this site back to Current sites to keep working on it' : 'Finished — move to Past sites (kept for reference)';
     bState.addEventListener('click', () => { const done = !isPast(site); setPast(site, done); toast(done ? 'Marked complete — kept under Past sites for reference.' : 'Reopened — back in Current sites.'); });
     const bSave = el('button', 'btn', '⤓ Export'); bSave.addEventListener('click', () => ventApi && ventApi.exportConfig());
-    const bXlsx = el('button', 'btn btn-xlsx', '📊 Export to Excel'); bXlsx.title = 'Download this site as an Excel workbook: a Summary sheet plus one sheet per barn';
+    const bXlsx = el('button', 'btn btn-xlsx', '📊 Export to Excel'); bXlsx.title = 'Download this site as an Excel file: the full workbook, or just the equipment as a schedule';
+    const saveXlsx = make => {
+      if (!ventApi) return;
+      let x; try { x = make(ventApi.snapshot(), meta()); } catch (e) { toast('Couldn’t make the Excel file: ' + (e && e.message || e)); return; }
+      shareOrDownload(x.filename, new Blob([x.bytes], { type: x.mime }), x.mime).then(how => { if (how !== 'abort') toast((how === 'shared' ? 'Shared ' : 'Exported ') + x.filename); }).catch(e => toast('Couldn’t save the Excel file: ' + (e && e.message || e)));
+    };
     bXlsx.addEventListener('click', () => {
       if (!ventApi) return;
-      let x; try { x = VENT.exportXlsx(ventApi.snapshot(), meta()); } catch (e) { toast('Couldn’t make the Excel file: ' + (e && e.message || e)); return; }
-      shareOrDownload(x.filename, new Blob([x.bytes], { type: x.mime }), x.mime).then(how => { if (how !== 'abort') toast((how === 'shared' ? 'Shared ' : 'Exported ') + x.filename); }).catch(e => toast('Couldn’t save the Excel file: ' + (e && e.message || e)));
+      modal('Which Excel file?', ['Full workbook: a Summary sheet and one sheet for each barn, with the equipment, the checks and the assumptions.', 'Equipment schedule: just the equipment, like a schedule in Revit. A list with the count of each item, then a sheet for each kind of equipment (fans, inlets, cool cells and so on).'], [
+        { label: 'Full workbook', kind: 'primary', run: () => saveXlsx(VENT.exportXlsx) }, { label: 'Equipment schedule', run: () => saveXlsx(VENT.exportScheduleXlsx) }, { label: 'Cancel' }]);
     });
     const bLoad = el('button', 'btn', '⤒ Import'); const fileIn = el('input'); fileIn.type = 'file'; fileIn.accept = '.json,application/json'; fileIn.style.display = 'none';
     bLoad.addEventListener('click', () => fileIn.click());
