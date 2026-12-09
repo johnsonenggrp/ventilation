@@ -169,6 +169,7 @@ em{font-style:italic;color:var(--muted)}
 .chip-status{font-weight:700}
 .chip.ok{background:var(--ok-bg);border-color:var(--ok)}.chip.ok .chip-status{color:var(--ok)}
 .chip.bad{background:var(--bad-bg);border-color:var(--bad)}.chip.bad .chip-status{color:var(--bad)}
+.chip.warn{background:#fbf3e3;border-color:#e0b36a;cursor:help}.chip.warn .chip-status{color:var(--warn)}
 .chip.na .chip-status{color:var(--na)}
 
 /* equipment tables */
@@ -246,6 +247,10 @@ em{font-style:italic;color:var(--muted)}
 .cat-foot{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;padding-top:8px;border-top:2px solid var(--line)}
 .cat-add{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-top:8px;padding:8px 12px;background:var(--accent-50);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;font-size:13px}
 .cat-add[hidden]{display:none}
+.cat-fast{margin-top:8px;padding:8px 12px;background:#fbf3e3;border:1px solid #e0b36a;border-left:4px solid var(--warn);border-radius:8px;font-size:12.5px;line-height:1.45}
+.cat-fast[hidden]{display:none}
+.cf-head{font-weight:700;color:var(--warn)}
+.cf-why,.cf-fix{margin-top:3px;color:var(--ink)}
 .ca-label{font-size:10px;font-weight:700;color:var(--accent-700);text-transform:uppercase;letter-spacing:.4px}
 .ca-opt{font-family:var(--mono);font-size:13px;color:var(--ink)}
 .ca-or{font-size:11px;font-style:italic;color:var(--muted)}
@@ -466,6 +471,7 @@ table.ptab thead th{background:#e8eef4;color:var(--brand-d);font-family:var(--fo
 table.ptab td.lcol,table.ptab th.lcol{width:30%;white-space:nowrap}
 .rok{color:var(--ok);font-weight:700}
 .rflag{color:var(--bad);font-weight:700}
+.rwarn{color:var(--warn);font-weight:700}
 .rnone{color:var(--muted)}
 .pmissing{font-size:11px;color:#555;margin:-4px 0 9px;font-style:italic}
 .rpt-foot{font-size:10.5px;color:#555;margin-top:14px;border-top:1px solid var(--line);padding-top:8px;line-height:1.5}
@@ -5111,6 +5117,7 @@ const VENT = (function () {
     soffitNetCfmPerSqFt: 400,  // net attic opening: 1 sq ft per 400 CFM of ceiling-inlet flow = 2× the inlet opening at 800 fpm (PM1780, PIC, UMN)
     soffitMaxWidthIn: 12,      // widen the slot up to this before running out of eave (CF's real designs: 7 in.)
     padFaceFpm: 260,           // pad design velocity at max flow: published 250–350 fpm for 6 in. pads (OMAFRA, UGA; PIC allows 400); JEG's C23 and M1 plans run ≈230, CF's workbook Gestation ≈280
+    padMaxFpm: 350,            // the fastest a pad should run at max flow (the top of the published 250–350 fpm); above it the pad check says "too fast" even when it passes at the pressure in its box
     padHeightFt: 6,            // every CelDek pad in JEG's C23 remodel is 6 ft tall (CF's workbook examples use 5)
     filterStackHigh: 3,        // FASeal M frame 3H × 2W: 24 in. filters stacked 3 high = a 6 ft opening, the same height as the pad
     filterWallAllowance: 1.09, // frame posts / piers: 336 filters = 224 ft of 4 ft frames but 243.5 ft of filter bank on C23
@@ -5474,7 +5481,7 @@ const VENT = (function () {
       else info('Soffit: ' + soffitInfo.len + ' ft × ' + soffitInfo.widthIn + '" ' + soffitInfo.type + ' = ' + Math.round(soffitInfo.area) + ' sq ft net free area, ' + soffitInfo.ratio.toFixed(1) + '× the inlet opening (the rule of thumb is at least 2×) — within the ~' + Math.round(soffitInfo.maxLen) + ' ft of eave available (' + eaveTxt + '). Bird netting, not panel soffit, so the attic air isn’t restricted.');
     }
     if (coolInfo) {
-      if (coolInfo.held) { const fv = Math.round(coolInfo.faceV), msg = 'Cool cells: ' + Math.round(coolInfo.area) + ' sq ft as typed (locked), about ' + fv + ' fpm through the pad at max flow (published design 250–350 fpm for 6 in. pads).'; if (coolInfo.faceV > 350) warn(msg + ' That is faster than the pad should run; it only works at the higher pressure shown.'); else info(msg); }
+      if (coolInfo.held) { const fv = Math.round(coolInfo.faceV), msg = 'Cool cells: ' + Math.round(coolInfo.area) + ' sq ft as typed (locked), about ' + fv + ' fpm through the pad at max flow (published design 250–350 fpm for 6 in. pads).'; if (coolInfo.faceV > REC.padMaxFpm) warn(msg + ' That is faster than the pad should run (' + REC.padMaxFpm + ' fpm at most); it only works at the higher pressure shown, and the Cool Cell Area check says "Too fast" until the pad is longer.'); else info(msg); }
       else if (coolInfo.capped) warn('Cool cells: they need about ' + coolInfo.need + ' ft of ' + coolInfo.ht + ' ft pad but the walls only offer about ' + Math.round(coolInfo.maxLen) + ' ft. Capped — consider a second cool-cell location or a taller pad.');
       else info('Cool cells: ' + coolInfo.len + ' ft × ' + coolInfo.ht + ' ft pad (' + Math.round(coolInfo.len * coolInfo.ht) + ' sq ft) — about ' + Math.round(coolInfo.faceV) + ' fpm through the pad at max flow (published design 250–350 fpm for 6 in. pads; JEG’s C23 and M1 plans run about 230, CF’s Gestation example about 280).');
     }
@@ -5692,7 +5699,7 @@ const VENT = (function () {
     const foPct = num(config.filterOversizingPct != null ? config.filterOversizingPct : D.farmWide.filterOversizingPct);
     const ocFarm = ocOf(config, null);
     const rangeNote = r => (!r || r.s === 'na') ? '' : r.s === 'ok' ? ' <span class="rok">(OK)</span>' : ' <span class="rflag">(' + r.label + ')</span>';
-    const chk = c => !c ? '<span class="rnone">not used</span>' : (c.cap > 0 && c.ref > 0) ? (c.ok ? '<span class="rok">Sufficient</span>' : '<span class="rflag">Insufficient</span>') : (c.cap > 0 ? '—' : '<span class="rnone">none</span>');
+    const chk = c => !c ? '<span class="rnone">not used</span>' : (c.cap > 0 && c.ref > 0) ? (c.ok ? '<span class="rok">Sufficient</span>' + (c.fast ? ' <span class="rwarn">(pad too fast: ' + Math.round(c.fpm) + ' ft/min)</span>' : '') : '<span class="rflag">Insufficient</span>') : (c.cap > 0 ? '—' : '<span class="rnone">none</span>');
     // a pure-design (proposed) site with nothing recorded as installed drops the "As installed" column
     let showEx = true;
     const colHead = l => '<thead><tr><th class="lcol">' + l + '</th>' + (showEx ? '<th>As installed</th>' : '') + '<th>Proposed</th></tr></thead>';
@@ -5859,7 +5866,7 @@ const VENT = (function () {
     const verdictText = (a, lang) => a.incomplete ? 'Incomplete — no fans recorded' : a.issues.length ? lang[0] + ' — ' + a.issues.join(', ') : lang[1];
     const verdictCell = (a, lang) => ({ v: verdictText(a, lang), s: a.incomplete ? S.NA : a.issues.length ? S.BAD : S.OK });
     const modeText = p => (p.mode === 'calc' ? 'calculated' : 'entered') + (p.fallback ? '; no soffit / inlet path recorded, so the tunnel pressure is used' : '');
-    const chkText = c => (c.cap > 0 && c.ref > 0) ? (c.ok ? 'Sufficient' : 'Insufficient') : (c.cap > 0 ? '—' : 'none');
+    const chkText = c => (c.cap > 0 && c.ref > 0) ? (c.ok ? 'Sufficient' + (c.fast ? ' (pad too fast: ' + Math.round(c.fpm) + ' ft/min)' : '') : 'Insufficient') : (c.cap > 0 ? '—' : 'none');
     const CATS = [['fan', 'Fans'], ['inlet', 'Inlets'], ['inletFilter', 'Inlet Filters'], ['coolCell', 'Cool Cells'], ['filter', 'Filter Bank'], ['soffit', 'Soffit'], ['shutter', 'Shutter'], ['damper', 'Min Vent Damper']];
     const CHECKS = CHECK_ROWS;
     const qtyOf = v => (v === '' || v == null) ? null : num(v);
@@ -6151,12 +6158,30 @@ const VENT = (function () {
     }
     // a required CFM typed for a check replaces the number worked out above ({ calc } keeps that one so the screen can show it)
     if (b.reqs) Object.keys(b.reqs).forEach(k => { const c = out.checks[k]; if (c && b.reqs[k] > 0) out.checks[k] = Object.assign(suff(c.cap, b.reqs[k]), { typed: true, calc: c.ref }); });
+    // How fast the air runs through the pads at max flow (the flow the check holds them to, without the Filter Oversizing, over the pad area). A pad that passes only because the pressure in its box was raised
+    // (a locked pad that is too short has it raised for it) can run far faster than a pad should: the check then says so (fast) instead of a plain Sufficient. The flow is the barn's own, even when a required CFM was typed for the check.
+    { const cc = out.checks.coolCell, flow = cc ? (cc.typed ? cc.calc : cc.ref) / FF : 0;
+      if (cc && ccArea > 0 && flow > 0) { cc.flow = flow; cc.area = ccArea; cc.fpm = flow / ccArea; cc.fast = cc.fpm > REC.padMaxFpm + 1e-9; } }
     const range = (v, lim) => !lim ? { label: 'no limit', s: 'na' } : v == null ? { label: '—', s: 'na' } : (lim[0] != null && v < lim[0]) ? { label: 'Too Low', s: 'low' } : (lim[1] != null && v > lim[1]) ? { label: 'Too High', s: 'high' } : { label: 'Within Range', s: 'ok' };
     out.ranges = { airExch: range(T.airExchSec, limits.airExchangeSec), perHeadMin: range(T.perHeadMin, limits.flowMin), perHeadMax: range(T.perHeadMax, limits.flowMax), airSpeed: range(T.airSpeedMax, limits.airSpeed) };
     // the other boxes have no goal unless the barn was given one
     if (limits.fanMax) out.ranges.fanMax = range(T.fanMax, limits.fanMax); if (limits.fanMin) out.ranges.fanMin = range(T.fanMin, limits.fanMin);
     if (limits.airExchMin) out.ranges.airExchMin = range(T.airExchMin, limits.airExchMin); if (limits.spCalc) out.ranges.spCalc = range(T.spCalc, limits.spCalc);
     return out;
+  }
+  // The words for a pad that runs too fast (checks.coolCell.fast): what it is, WHY it matters and what would fix it. pressure is the one in the pad's box, lenFt the length of pad typed,
+  // held says the pad is locked (the fix is then to release the lock so Recommend sizing designs it).
+  function padFastLines(c, pressure, lenFt, held) {
+    const t3 = x => String(+(+x).toFixed(3)), needArea = c.flow / REC.padMaxFpm, ht = lenFt > 0 ? c.area / lenFt : 0, needFt = ht > 0 ? Math.ceil(needArea / ht - 1e-9) : null;
+    return {
+      status: 'Too fast · ' + Math.round(c.fpm) + ' ft/min',
+      head: 'Too fast: ' + Math.round(c.fpm) + ' ft/min through the pads (a pad should run ' + REC.padMaxFpm + ' ft/min or less).',
+      why: 'At full ventilation the barn moves ' + fmt(c.flow) + ' CFM through ' + fmt(c.area) + ' sq ft of pad. ' +
+        (c.ok ? 'Air that fast costs more pressure going through the pad (' + t3(pressure) + ' in. here), so the fans work against more pressure and more of them are needed. The check says Sufficient only because it is measured at that higher pressure.'
+              : 'Air that fast costs more pressure than the ' + t3(pressure) + ' in. in the pad pressure box, which is why the pads do not pass.') +
+        ' It also cools less, because the air is in the wet pad for less time.',
+      fix: 'At ' + REC.padMaxFpm + ' ft/min the pads need about ' + fmt(needArea) + ' sq ft' + (needFt ? ' (' + fmt(needFt) + ' ft at ' + t3(+ht.toFixed(1)) + ' ft tall; they are ' + fmt(lenFt) + ' ft now)' : '') + '.' + (held ? ' Release the lock and press Recommend sizing to have the pad designed.' : '')
+    };
   }
 
   /* =================================================================== UI =================================================================== */
@@ -6659,6 +6684,7 @@ const VENT = (function () {
       else if (ck === 'coolCell') { foot.appendChild(totalSlot(sec, 'coolCellArea', 'Total Area', 'SF')); foot.appendChild(totalSlot(sec, 'coolCell', 'Total Capacity', 'CFM')); }
       else foot.appendChild(totalSlot(sec, cfg.group, 'Total Capacity', 'CFM'));
       block.appendChild(foot);
+      if (ck === 'coolCell' && !shared) { const fast = $('div', 'cat-fast'); fast.hidden = true; RES[sec + '.fast'] = fast; block.appendChild(fast); }   // "Too fast": filled in by the paint pass when the pads run faster than a pad should
       // (every category gets its "To add" box; it stays hidden when toAdd gives no line for it, e.g. fans when the existing side has none recorded. Fans get a second box, 'fanMin', for the min stage)
       if (sec !== 'existing' && scenarios.indexOf('existing') >= 0 && !shared) {
         const mkAdd = key => { const add = $('div', 'cat-add'), body = $('div', 'ca-body'); add.hidden = true; add.appendChild(body); RES[sec + '.add.' + key] = add; RES[sec + '.addbody.' + key] = body; block.appendChild(add); return add; };   // "To add": filled in by paintAdd
@@ -6798,7 +6824,14 @@ const VENT = (function () {
         setRes(sec + '.airSpeedMax', fmt(T.airSpeedMax)); setRes(sec + '.spCalc', fmt(T.spCalc, 3)); { const sc = RES[sec + '.spCalc.sub']; if (sc) sc.textContent = 'fans rated at ' + tr3(T.spFan) + ' in. · min fans ' + tr3(T.spFanMin) + ' in.' + (limits.spCalc && res.ranges.spCalc ? ' · ' + res.ranges.spCalc.label + ' (' + limText(limits.spCalc) + ')' : ''); }
         rangeSub(sec + '.airExchSec.sub', res.ranges.airExch, limits.airExchangeSec); rangeSub(sec + '.perHeadMax.sub', res.ranges.perHeadMax, limits.flowMax); rangeSub(sec + '.perHeadMin.sub', res.ranges.perHeadMin, limits.flowMin); rangeSub(sec + '.airSpeedMax.sub', res.ranges.airSpeed, limits.airSpeed);
         { const none = { label: '', s: 'na' }; rangeSub(sec + '.fanMax.sub', res.ranges.fanMax || none, limits.fanMax, true); rangeSub(sec + '.fanMin.sub', res.ranges.fanMin || none, limits.fanMin, true); rangeSub(sec + '.airExchMin.sub', res.ranges.airExchMin || none, limits.airExchMin, true); }
-        Object.keys(res.checks).forEach(k => { const chip = RES[sec + '.chk.' + k]; if (!chip) return; const c = res.checks[k]; const st = chip.querySelector('.chip-status'); const present = c.cap > 0, judged = present && c.ref > 0; st.textContent = !present ? 'none' : (c.ref > 0 ? (c.ok ? 'Sufficient' : 'Insufficient') : '—'); chip.classList.toggle('ok', judged && c.ok); chip.classList.toggle('bad', judged && !c.ok); chip.classList.toggle('na', !judged); });
+        // a pad that passes but only by running faster than a pad should (c.fast) is amber "Too fast", not a plain Sufficient; the box under the pad table says why
+        const padLen = ((inst.rows[sec] || {}).coolCell || []).filter(r => r && r.mfg && num(r.htFt) > 0 && num(r.lenFt) > 0).reduce((s, r) => s + num(r.lenFt), 0);
+        Object.keys(res.checks).forEach(k => { const chip = RES[sec + '.chk.' + k]; if (!chip) return; const c = res.checks[k]; const st = chip.querySelector('.chip-status'); const present = c.cap > 0, judged = present && c.ref > 0, tooFast = judged && c.ok && !!c.fast;
+          const words = k === 'coolCell' && judged && c.fast ? padFastLines(c, q.sp.coolCell, padLen, sec === 'proposed' && !!(inst.holds && inst.holds.coolCell)) : null;
+          st.textContent = !present ? 'none' : (c.ref > 0 ? (tooFast ? words.status : c.ok ? 'Sufficient' : 'Insufficient') : '—'); chip.classList.toggle('ok', judged && c.ok && !tooFast); chip.classList.toggle('warn', tooFast); chip.classList.toggle('bad', judged && !c.ok); chip.classList.toggle('na', !judged);
+          chip.title = tooFast ? words.why : '';
+          if (k === 'coolCell') { const fb = RES[sec + '.fast']; if (fb) { fb.hidden = !words; fb.textContent = ''; if (words) { fb.appendChild($('div', 'cf-head', '⚠ ' + words.head)); fb.appendChild($('div', 'cf-why', words.why)); fb.appendChild($('div', 'cf-fix', words.fix)); } } } });
+        if (!res.checks.coolCell) { const fb = RES[sec + '.fast']; if (fb) { fb.hidden = true; fb.textContent = ''; } }
         { const gn = RES[sec + '.groupnote']; if (gn) { gn.hidden = !res.group || res.group.areas.length < 2; gn.textContent = res.group && res.group.areas.length > 1 ? 'The ' + (res.checks.soffit ? 'cool cell, filter and soffit' : 'cool cell and filter') + ' areas are held to the air of ' + comboAllOf(res.group.areas) + ' together: ' + fmt(res.group.max) + ' CFM at max ventilation (× the Filter Oversizing factor)' + (res.checks.soffit ? ' and ' + fmt(res.group.min) + ' CFM at min ventilation for the soffit' : '') + '.' : ''; } }
       });
       // beside each required-capacity box: the number the app works out for each side right now
