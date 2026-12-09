@@ -6019,73 +6019,89 @@ const VENT = (function () {
     return { filename: model.filename, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: XLSXW.build(model.sheets), model };
   }
 
-  /* ---- Equipment schedule (Matt, 2026-12-09: "an excel sheet for just the equipment, like a schedule in Revit") ----
-     Only the equipment, no checks, verdicts or assumptions: one row for every line recorded on the barn pages, so it can be sorted, filtered and counted.
-       "Equipment list": the count of each kind of equipment on the whole site (a quantity take-off), one row per mark, as installed and proposed apart;
-       one sheet per kind of equipment (fans, inlets, inlet filters, cool cells, filter bank, soffit, shutters, min vent dampers), headings on row 1 (frozen, with filter buttons), one row per line with its barn, side, make, model, size, quantity and capacity;
+  /* ---- Equipment schedule (Matt, 2026-12-09: "an excel sheet for just the equipment, like a schedule in Revit"; then "just what is being added") ----
+     Only the equipment that is being ADDED, no checks, verdicts or assumptions. The proposed side is the whole design, so it is set against what the barn has now, equipment of the same
+     kind (the same make, model and size) cancelling:
+       "if we are adding more of the same equipment then the added stuff" -> the barn has 45 of a model and the design has 60: 15 are listed (the design's count less the barn's);
+       "if we are removing and adding all new then all the new added stuff" -> the design's equipment is a different make, model or size, so all of it is listed.
+     A line the barn already has all of (the design has the same or fewer) adds nothing and is left out; equipment taken out is not listed. A proposed site (a new design) has no existing side: all of it is
+     added. Changing a barn between negative and positive pressure replaces its equipment, so nothing is matched then and all of it is listed. Equipment of one kind in several lines cancels in order.
+       "Equipment list": the count to add of each kind of equipment on the whole site (a quantity take-off), one row for each mark;
+       one sheet per kind of equipment (fans, inlets, inlet filters, cool cells, filter bank, soffit, shutters, min vent dampers), headings on row 1 (frozen, with filter buttons), a row for each line
+       that adds something: its barn, make, model, size, what the design has, what the barn has now, what to add, and the capacity added;
        "Notes": the site, and how to read it.
      A mark (F-1, I-1, CC-1 ...) is given to each distinct make + model + size, the same everywhere on the site (a Revit "type mark"); the app assigns them, they are for counting, not for the drawings.
-     A farrowing barn's fans, inlets, inlet filters, shutters and dampers are recorded for ONE room, so their total quantity is the quantity x the rooms; its cool cells, filter bank and soffit serve the whole building.
-     Cool cells and soffit are runs, counted in feet. Same sides rule as exportModel: a proposed site has the proposed side only, an existing site has both (what is recorded). It does no arithmetic of its own: capacities are the engine's. */
+     A farrowing barn's fans, inlets, inlet filters, shutters and dampers are recorded for ONE room, so their total to add is the number to add x the rooms; its cool cells, filter bank and soffit serve the whole building.
+     Cool cells and soffit are runs, counted in feet. The only arithmetic is the subtraction (and the capacity of the part added, in proportion to the line's own capacity): every capacity is the engine's. */
   const SCHED = [['fan', 'Fans', 'F'], ['inlet', 'Inlets', 'I'], ['inletFilter', 'Inlet filters', 'IF'], ['coolCell', 'Cool cells', 'CC'], ['filter', 'Filter bank', 'FB'], ['soffit', 'Soffit', 'SO'], ['shutter', 'Shutters', 'SH'], ['damper', 'Min vent dampers', 'D']];
   const SCHED_PER_ROOM = { fan: 1, inlet: 1, inletFilter: 1, shutter: 1, damper: 1 };   // a farrowing barn records these for one room
   const SCHED_RUN = { coolCell: 1, soffit: 1 };                                         // counted in feet, not in pieces
+  // what a line is the same as (the same make, model and size), whether it is a line of equipment at all, and how much of it the line has: pieces, or feet of a run
+  const SCHED_KEY = { fan: r => [r.mfg, r.series, r.model], inlet: r => [r.mfg, r.model], inletFilter: r => [r.mfg, r.type, num(r.w), num(r.h)], filter: r => [r.mfg, r.type, num(r.w), num(r.h)],
+    coolCell: r => [r.mfg, r.name, num(r.htFt)], soffit: r => [r.type, num(r.widthIn)], shutter: r => [num(r.lenFt), num(r.widthIn)], damper: r => [num(r.lenFt), num(r.widthIn)] };
+  const SCHED_KIND = { fan: r => !!r.model, inlet: r => !!r.model, inletFilter: r => !!r.type, filter: r => !!r.type, coolCell: r => !!r.name, soffit: r => !!r.type, shutter: () => true, damper: () => true };
+  const SCHED_HAS = { fan: r => num(r.qty), inlet: r => num(r.qty), inletFilter: r => num(r.qty), filter: r => num(r.qty), coolCell: r => num(r.lenFt), soffit: r => num(r.lenFt), shutter: r => num(r.number), damper: r => num(r.number) };
   function scheduleModel(config, meta) {
     meta = meta || {}; config = config || {};
-    const S = XLSXW.S, st = meta.siteType, designSite = st === 'proposed', project = meta.project || '—', today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    const S = XLSXW.S, st = meta.siteType, designSite = st === 'proposed', ignoreEx = !!(meta.hideExisting || designSite), project = meta.project || '—', today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const T = v => ({ v: v == null ? '' : String(v), s: S.TEXT }), N = (x, style) => ({ v: (x == null || !isFinite(x)) ? null : x, s: style }), head = labels => labels.map(l => ({ v: l, s: S.HEAD }));
-    const q = v => (v === '' || v == null || !isFinite(+v)) ? null : +v, n0 = v => (v === '' || v == null || !isFinite(+v) || !(+v > 0)) ? null : +v;
-    const COND = { ok: 'Working', repair: 'Needs repair', broken: 'Not working' };
-    const items = [], modes = [], types = config.types || D.meta.barns;
+    const norm = a => a.map(x => String(x == null ? '' : x).trim().toLowerCase()).join('|'), r3 = x => Math.round(x * 1000) / 1000;
+    const items = [], modes = [], types = config.types || D.meta.barns; let designLines = 0;
     types.forEach(type => ((config.instances || {})[type] || []).forEach(inst => {
       const isFar = inst.type === 'far', rooms = isFar ? Math.max(1, num(inst.building.rooms) || 1) : 1, cb = comboOf(inst), barn = type + ' — ' + dname(inst);
-      const ex = evalScenario(config, type, inst, 'existing'), pr = evalScenario(config, type, inst, 'proposed'), showEx = !(meta.hideExisting || (designSite && !(ex.totals.fanMax > 0)));
-      (showEx ? [['As installed', ex, 'existing']] : []).concat([['Proposed', pr, 'proposed']]).forEach(([scn, res, sc]) => { modes.push(res.mode); SCHED.forEach(([ck]) => (inst.rows[sc][ck] || []).forEach((r, i) => {
-        const rr = (res.rows[ck] || [])[i]; if (!r || !rr) return;
-        const it = { ck, scn, barn, make: '', series: '', model: '', w: null, h: null, lenFt: null, htFt: null, widthIn: null, qty: null, minQty: null, each: null, cap: null, minCfm: null, area: null, vel: null, fv: null, counted: null, pos: res.mode === POS,
-          cond: sc === 'existing' ? (COND[r.cond] || '') : '', per: isFar ? (SCHED_PER_ROOM[ck] ? 'Each of ' + rooms + ' room' + (rooms === 1 ? '' : 's') : 'Whole building') : (cb && cb.role !== 'far' ? 'This room' : 'Whole barn'), rooms: SCHED_PER_ROOM[ck] ? rooms : 1 };
-        if (ck === 'fan' && r.model) Object.assign(it, { make: r.mfg || '', series: r.series || '', model: r.model, qty: q(r.qty), minQty: q(r.minQty), each: rr.factored, cap: rr.total, minCfm: rr.minCFM, counted: rr.counted !== false });
-        else if (ck === 'inlet' && r.model) Object.assign(it, { make: r.mfg || '', model: r.model, qty: q(r.qty), each: rr.cfm, cap: rr.total });
-        else if ((ck === 'inletFilter' || ck === 'filter') && r.type) Object.assign(it, { make: r.mfg || '', model: r.type, w: n0(r.w), h: n0(r.h), qty: q(r.qty), each: rr.cfmEach, cap: rr.total, area: rr.area, fv: rr.fv });
-        else if (ck === 'coolCell' && r.name) Object.assign(it, { make: r.mfg || '', model: r.name, lenFt: n0(r.lenFt), htFt: n0(r.htFt), cap: rr.cap, area: rr.area, vel: rr.vel });
-        else if (ck === 'soffit' && r.type) Object.assign(it, { model: r.type, lenFt: n0(r.lenFt), widthIn: n0(r.widthIn), cap: rr.total });
-        else if ((ck === 'shutter' || ck === 'damper') && (r.number || r.lenFt)) Object.assign(it, { qty: n0(r.number), lenFt: n0(r.lenFt), widthIn: n0(r.widthIn), cap: rr.total });
-        else return;
-        it.total = SCHED_RUN[ck] ? it.lenFt : (it.qty != null ? it.qty * it.rooms : null);   // pieces in the building, or feet of run
-        it.size = ck === 'inletFilter' || ck === 'filter' ? (it.w && it.h ? it.w + ' × ' + it.h + ' in' : '') : ck === 'coolCell' ? (it.htFt ? it.htFt + ' ft tall' : '') : ck === 'soffit' ? (it.widthIn ? it.widthIn + ' in wide' : '')
-          : (ck === 'shutter' || ck === 'damper') ? [it.lenFt ? it.lenFt + ' ft' : '', it.widthIn ? it.widthIn + ' in wide' : ''].filter(Boolean).join(' × ') : '';
-        items.push(it);
-      })); });
+      const pr = evalScenario(config, type, inst, 'proposed'), ex = ignoreEx ? null : evalScenario(config, type, inst, 'existing'), matched = !!ex && ex.mode === pr.mode;   // a change of pressure type is a new system: nothing is kept
+      modes.push(pr.mode);
+      SCHED.forEach(([ck]) => {
+        const have = {};   // what the barn already has of each kind, not yet set against a line of the design
+        if (matched) (inst.rows.existing[ck] || []).forEach(r => { if (r && SCHED_KIND[ck](r) && SCHED_HAS[ck](r) > 0) { const k = norm(SCHED_KEY[ck](r)); have[k] = (have[k] || 0) + SCHED_HAS[ck](r); } });
+        (inst.rows.proposed[ck] || []).forEach((r, i) => {
+          const rr = (pr.rows[ck] || [])[i]; if (!r || !rr || !SCHED_KIND[ck](r)) return; const design = SCHED_HAS[ck](r); if (!(design > 0)) return;
+          designLines++;
+          const k = norm(SCHED_KEY[ck](r)), kept = Math.min(have[k] || 0, design), add = r3(design - kept); have[k] = (have[k] || 0) - kept; if (!(add > 0)) return;   // the barn has all of this line already
+          const share = x => (x == null || !isFinite(x)) ? null : x * add / design;                                                                                                  // the capacity of the part added
+          const it = { ck, barn, make: '', series: '', model: '', w: null, h: null, htFt: null, widthIn: null, pieceLen: null, design, have: kept, add, each: null, cap: null, vel: null, fv: null, pos: pr.mode === POS,
+            per: isFar ? (SCHED_PER_ROOM[ck] ? 'Each of ' + rooms + ' room' + (rooms === 1 ? '' : 's') : 'Whole building') : (cb && cb.role !== 'far' ? 'This room' : 'Whole barn'), rooms: SCHED_PER_ROOM[ck] ? rooms : 1 };
+          if (ck === 'fan') Object.assign(it, { make: r.mfg || '', series: r.series || '', model: r.model, each: rr.factored, cap: share(rr.total) });
+          else if (ck === 'inlet') Object.assign(it, { make: r.mfg || '', model: r.model, each: rr.cfm, cap: share(rr.total) });
+          else if (ck === 'inletFilter' || ck === 'filter') Object.assign(it, { make: r.mfg || '', model: r.type, w: num(r.w) || null, h: num(r.h) || null, each: rr.cfmEach, cap: share(rr.total), fv: rr.fv });
+          else if (ck === 'coolCell') Object.assign(it, { make: r.mfg || '', model: r.name, htFt: num(r.htFt) || null, cap: share(rr.cap), vel: rr.vel });
+          else if (ck === 'soffit') Object.assign(it, { model: r.type, widthIn: num(r.widthIn) || null, cap: share(rr.total) });
+          else Object.assign(it, { pieceLen: num(r.lenFt) || null, widthIn: num(r.widthIn) || null, cap: share(rr.total) });   // a shutter or a min vent damper
+          it.total = r3(add * it.rooms);   // pieces in the building (a farrowing room's equipment times its rooms), or feet of run (one "room")
+          it.size = ck === 'inletFilter' || ck === 'filter' ? (it.w && it.h ? it.w + ' × ' + it.h + ' in' : '') : ck === 'coolCell' ? (it.htFt ? it.htFt + ' ft tall' : '') : ck === 'soffit' ? (it.widthIn ? it.widthIn + ' in wide' : '')
+            : (ck === 'shutter' || ck === 'damper') ? [it.pieceLen ? it.pieceLen + ' ft' : '', it.widthIn ? it.widthIn + ' in wide' : ''].filter(Boolean).join(' × ') : '';
+          items.push(it);
+        });
+      });
     }));
     // marks: one for each distinct kind of equipment (its make, model and size, not its quantity or length), numbered in the order they first appear
     const marks = {}, counts = {}, prefix = {}; SCHED.forEach(([ck, , p]) => { prefix[ck] = p; counts[ck] = 0; });
-    items.forEach(it => { const key = [it.ck, it.make, it.series, it.model, it.w, it.h, it.ck === 'coolCell' ? it.htFt : '', it.ck === 'soffit' ? it.widthIn : '', it.ck === 'shutter' || it.ck === 'damper' ? it.lenFt + 'x' + it.widthIn + (it.pos ? '+' : '') : ''].map(x => String(x == null ? '' : x).toLowerCase()).join('|');
+    items.forEach(it => { const key = norm([it.ck, it.make, it.series, it.model, it.w, it.h, it.ck === 'coolCell' ? it.htFt : '', it.ck === 'soffit' ? it.widthIn : '', it.ck === 'shutter' || it.ck === 'damper' ? it.pieceLen + 'x' + it.widthIn + (it.pos ? '+' : '') : '']);
       if (!marks[key]) marks[key] = prefix[it.ck] + '-' + (++counts[it.ck]); it.mark = marks[key]; });
     const shName = modes.length && modes.every(m => m === POS) ? 'Max vent shutters' : 'Shutters';
     const catName = (ck, pos) => ck === 'shutter' ? (pos ? 'Max vent shutters' : 'Shutters') : SCHED.find(c => c[0] === ck)[1];   // the sheet is named for the kind of shutter when every side is positive; a row always says which it is
 
-    // ---- the equipment list: the count of each mark, as installed and proposed apart ----
+    // ---- the equipment list: the count to add of each mark ----
     const groups = [], gi = {};
-    items.forEach(it => { const k = it.scn + '|' + it.mark; if (!gi[k]) { gi[k] = { scn: it.scn, ck: it.ck, pos: it.pos, mark: it.mark, make: it.make, model: [it.series, it.model].filter(Boolean).join(' '), size: it.size, total: 0, any: false, pieces: 0 }; groups.push(gi[k]); } const g = gi[k]; g.pieces++; if (it.total != null) { g.total += it.total; g.any = true; } });
-    const order = ['As installed', 'Proposed'], cks = SCHED.map(c => c[0]);
-    groups.sort((a, b) => (order.indexOf(a.scn) - order.indexOf(b.scn)) || (cks.indexOf(a.ck) - cks.indexOf(b.ck)));
-    const list = [head(['Scenario', 'Category', 'Mark', 'Make', 'Model / type', 'Size', 'Total qty', 'Unit', 'Lines'])];
-    groups.forEach(g => list.push([T(g.scn), T(catName(g.ck, g.pos)), T(g.mark), T(g.make), T(g.model), T(g.size), N(g.any ? g.total : null, S.GEN), T(SCHED_RUN[g.ck] ? 'ft' : 'ea'), N(g.pieces, S.GEN)]));
-    if (!groups.length) list.push([T('No equipment is recorded yet.')]);
-    const sheets = [{ name: 'Equipment list', cols: [14, 18, 8, 22, 40, 20, 11, 7, 7], rows: list, header: 1, filter: true }];
+    items.forEach(it => { if (!gi[it.mark]) { gi[it.mark] = { ck: it.ck, pos: it.pos, mark: it.mark, make: it.make, model: [it.series, it.model].filter(Boolean).join(' '), size: it.size, total: 0, lines: 0 }; groups.push(gi[it.mark]); } gi[it.mark].lines++; gi[it.mark].total = r3(gi[it.mark].total + it.total); });
+    const cks = SCHED.map(c => c[0]); groups.sort((a, b) => cks.indexOf(a.ck) - cks.indexOf(b.ck));
+    const list = [head(['Category', 'Mark', 'Make', 'Model / type', 'Size', 'Total to add', 'Unit', 'Lines'])];
+    groups.forEach(g => list.push([T(catName(g.ck, g.pos)), T(g.mark), T(g.make), T(g.model), T(g.size), N(g.total, S.GEN), T(SCHED_RUN[g.ck] ? 'ft' : 'ea'), N(g.lines, S.GEN)]));
+    if (!groups.length) list.push([T(designLines ? 'Nothing is being added: the barns already have everything on the proposed side.' : 'No equipment is recorded yet.')]);
+    const sheets = [{ name: 'Equipment list', cols: [18, 8, 22, 40, 20, 12, 7, 7], rows: list, header: 1, filter: true }];
 
-    // ---- one sheet for each kind of equipment that has rows ----
-    const common = [['Mark', 8, it => T(it.mark)], ['Barn', 30, it => T(it.barn)], ['Scenario', 13, it => T(it.scn)], ['Applies to', 18, it => T(it.per)]];
-    const tail = [['Condition', 14, it => T(it.cond)]];
+    // ---- one sheet for each kind of equipment that has something to add ----
+    const common = [['Mark', 8, it => T(it.mark)], ['Barn', 30, it => T(it.barn)], ['Applies to', 18, it => T(it.per)]];
+    const amount = u => [['In the design' + u, 13, it => N(it.design, S.GEN)], ['In the barn now' + u, 15, it => N(it.have, S.GEN)], ['To add' + u, 10, it => N(it.add, S.GEN)]];
+    const totalAdd = [['Total to add', 12, it => N(it.total, S.GEN)]], added = [['CFM added', 12, it => N(it.cap, S.INT)]];
     const sizeCols = [['Make', 22, it => T(it.make)], ['Model', 40, it => T(it.model)]];
-    const qtyCols = [['Qty', 7, it => N(it.qty, S.GEN)], ['Total qty', 9, it => N(it.total, S.GEN)]];
     const COLS = {
-      fan: common.concat([['Make', 22, it => T(it.make)], ['Series', 18, it => T(it.series)], ['Model', 34, it => T(it.model)]], qtyCols, [['Min qty', 8, it => N(it.minQty, S.GEN)], ['CFM each', 10, it => N(it.each, S.INT)], ['Total CFM', 11, it => N(it.cap, S.INT)], ['Min-stage CFM', 13, it => N(it.minCfm, S.INT)], ['In the max CFM', 14, it => T(it.counted === false && it.cap > 0 ? 'No (Counts box off)' : 'Yes')]], tail),
-      inlet: common.concat(sizeCols, qtyCols, [['CFM each', 10, it => N(it.each, S.INT)], ['Total CFM', 11, it => N(it.cap, S.INT)]], tail),
-      inletFilter: common.concat(sizeCols, [['Width, in', 10, it => N(it.w, S.GEN)], ['Height, in', 10, it => N(it.h, S.GEN)]], qtyCols, [['Face velocity, ft/min', 13, it => N(it.fv, S.INT)], ['CFM each', 10, it => N(it.each, S.INT)], ['Total CFM', 11, it => N(it.cap, S.INT)]], tail),
-      coolCell: common.concat(sizeCols, [['Length, ft', 10, it => N(it.lenFt, S.GEN)], ['Height, ft', 10, it => N(it.htFt, S.GEN)], ['Area, sq ft', 10, it => N(it.area, S.INT)], ['Velocity, ft/min', 12, it => N(it.vel, S.DEC1)], ['Capacity, CFM', 13, it => N(it.cap, S.INT)]], tail),
-      soffit: common.concat([['Type', 24, it => T(it.model)], ['Length, ft', 10, it => N(it.lenFt, S.GEN)], ['Width, in', 10, it => N(it.widthIn, S.GEN)], ['Capacity, CFM', 13, it => N(it.cap, S.INT)]], tail),
-      shutter: common.concat([['Kind', 16, it => T(it.ck === 'damper' ? 'Min vent damper' : it.pos ? 'Max vent shutter' : 'Shutter')], ['Qty', 7, it => N(it.qty, S.GEN)], ['Total qty', 9, it => N(it.total, S.GEN)], ['Length, ft', 10, it => N(it.lenFt, S.GEN)], ['Width, in', 10, it => N(it.widthIn, S.GEN)], ['Capacity, CFM', 13, it => N(it.cap, S.INT)]], tail)
+      fan: common.concat([['Make', 22, it => T(it.make)], ['Series', 18, it => T(it.series)], ['Model', 34, it => T(it.model)]], amount(''), totalAdd, [['CFM each', 10, it => N(it.each, S.INT)]], added),
+      inlet: common.concat(sizeCols, amount(''), totalAdd, [['CFM each', 10, it => N(it.each, S.INT)]], added),
+      inletFilter: common.concat(sizeCols, [['Width, in', 10, it => N(it.w, S.GEN)], ['Height, in', 10, it => N(it.h, S.GEN)]], amount(''), totalAdd, [['Face velocity, ft/min', 13, it => N(it.fv, S.INT)], ['CFM each', 10, it => N(it.each, S.INT)]], added),
+      coolCell: common.concat(sizeCols, [['Height, ft', 10, it => N(it.htFt, S.GEN)]], amount(', ft'), [['Velocity, ft/min', 12, it => N(it.vel, S.DEC1)]], added),
+      soffit: common.concat([['Type', 24, it => T(it.model)], ['Width, in', 10, it => N(it.widthIn, S.GEN)]], amount(', ft'), added),
+      shutter: common.concat([['Kind', 16, it => T(it.ck === 'damper' ? 'Min vent damper' : it.pos ? 'Max vent shutter' : 'Shutter')], ['Length, ft', 10, it => N(it.pieceLen, S.GEN)], ['Width, in', 10, it => N(it.widthIn, S.GEN)]], amount(''), totalAdd, added)
     };
     COLS.filter = COLS.inletFilter; COLS.damper = COLS.shutter;
     SCHED.forEach(([ck]) => { const mine = items.filter(i => i.ck === ck); if (!mine.length) return;
@@ -6093,14 +6109,16 @@ const VENT = (function () {
       sheets.push({ name: ck === 'shutter' ? shName : catName(ck), cols: cols.map(c => c[1]), rows, header: 1, filter: true }); });
 
     // ---- notes ----
-    const notes = [[{ v: 'Equipment schedule', s: S.TITLE }]]; const meta2 = [['Site', project], ['Client', meta.client || '—'], ['Job No.', meta.jobNo || '—'], ['Date', meta.date || today], [meta.byLabel || 'Recorded by', meta.preparedBy || '—']];
+    const notes = [[{ v: 'Equipment schedule: what is being added', s: S.TITLE }]]; const meta2 = [['Site', project], ['Client', meta.client || '—'], ['Job No.', meta.jobNo || '—'], ['Date', meta.date || today], [meta.byLabel || 'Recorded by', meta.preparedBy || '—']];
     if (st) meta2.push(['Site type', designSite ? 'Proposed site (new design)' : 'Existing site']);
     meta2.forEach(([k, v]) => notes.push([{ v: k, s: S.BOLD }, { v: v, s: S.DEFAULT }])); notes.push(null);
-    ['One row for each line of equipment recorded on the barn pages' + (designSite ? ' (the proposed design).' : ': "As installed" is what is in the barn, "Proposed" is the design.') + ' The sheets have filter buttons, so they can be sorted and counted.',
+    [ignoreEx ? 'This is a new design, so everything on the proposed side is being added and all of it is listed.'
+        : 'Only what is being added: the proposed side set against what the barn has now. Where the barn already has the same equipment (the same make, model and size), only the extra is listed: "To add" is "In the design" less "In the barn now". Where the proposed equipment is new, or replaces something different, all of it is listed. Equipment being taken out is not listed.',
+      ignoreEx ? 'A line with no quantity or length typed is left out. The sheets have filter buttons, so they can be sorted and counted.' : 'Changing a barn between negative and positive pressure replaces its equipment, so all of it is listed. A line with no quantity or length typed is left out. The sheets have filter buttons, so they can be sorted and counted.',
       'Marks (F-1, I-1, CC-1 …) are given by the app to each make, model and size, the same everywhere on the site. They are for counting; use your own marks on the drawings.',
       'The Equipment list counts each mark across the whole site. Cool cells and soffit are runs, counted in feet; everything else in pieces.',
-      'A farrowing barn\'s fans, inlets, inlet filters, shutters and dampers are recorded for one room, so Total qty is Qty × the number of rooms. Its cool cells, filter bank and soffit are for the whole building. The CFM columns are for one room.',
-      'CFM each for fans is after the fan reduction. Capacities are worked out by the app at the pressures on each barn\'s page; the full Excel workbook has the checks and the assumptions behind them.'].forEach(t => notes.push([{ v: t, s: S.NOTE }]));
+      'A farrowing barn\'s fans, inlets, inlet filters, shutters and dampers are recorded for one room, so Total to add is To add × the number of rooms. Its cool cells, filter bank and soffit are for the whole building. CFM each and CFM added are for one room.',
+      'CFM each for fans is after the fan reduction. CFM added is the capacity of the part being added, worked out by the app at the proposed pressure; the full Excel workbook has the checks and the assumptions behind them.'].forEach(t => notes.push([{ v: t, s: S.NOTE }]));
     sheets.push({ name: 'Notes', cols: [26, 60], rows: notes });
     const safe = String(project).replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'Site';
     return { filename: 'Equipment schedule - ' + safe + '.xlsx', sheets, items };
@@ -7629,7 +7647,7 @@ const SHELL = (function () {
     ['Design the proposed side.', 'Type what you plan to put in, or press “✨ Recommend sizing” and the app sizes the whole barn to its goals. Then change anything you like. If there is no wall left to add more of a table, press 🔓 Lock on it: Recommend sizing keeps it as typed, works out the pressure it needs and sizes the rest around it.'],
     ['Read the results.', 'Each barn is compared with its goals (open “Targets” to change them for that barn). The checks say Sufficient or Insufficient, and “To add” under a proposed table says how much more to buy. A cool cell pad that runs too fast is flagged. The fan factor and static pressure are yours to set; the app calculates them until you type your own.'],
     ['Make a report.', 'Press “🖨 Report / PDF”. The Summary is plain words and charts, a good one to give the client. “Summary and technical details” adds the numbers, assumptions and equipment behind the charts. Then print it or save it as a PDF.'],
-    ['Export to Excel.', 'Press “📊 Export to Excel” and choose. The full workbook has a Summary sheet and one sheet for each barn, with the checks and the assumptions. The equipment schedule is just the equipment, like a schedule in Revit: a list with the count of each item, then a sheet for each kind of equipment, ready to sort and filter.'],
+    ['Export to Excel.', 'Press “📊 Export to Excel” and choose. The full workbook has a Summary sheet and one sheet for each barn, with the checks and the assumptions. The equipment schedule is just what is being added, like a schedule in Revit: more of the same equipment lists only the extra, and all-new equipment is listed in full. It has a list with the count of each item, then a sheet for each kind of equipment, ready to sort and filter.'],
     ['Finish and keep it.', 'Your sites save on this device as you type. “✓ Mark complete” moves a finished site to Past sites, and “↺ Reopen site” brings it back. “⤓ Export” saves a backup file of the site and “⤒ Import” loads one.']
   ];
   const HELP_TEAM = ['Share with the team.', 'Press “⤒ Upload to team” to share a site. The dashboard shows whether each site is up to date with the team. If someone uploaded a newer version, “⤓ Get latest” brings it in. If you both changed the same site, you are asked which version to keep.'];
@@ -7995,7 +8013,7 @@ const SHELL = (function () {
     const bState = el('button', 'btn', isPast(site) ? '↺ Reopen site' : '✓ Mark complete'); bState.title = isPast(site) ? 'Move this site back to Current sites to keep working on it' : 'Finished — move to Past sites (kept for reference)';
     bState.addEventListener('click', () => { const done = !isPast(site); setPast(site, done); toast(done ? 'Marked complete — kept under Past sites for reference.' : 'Reopened — back in Current sites.'); });
     const bSave = el('button', 'btn', '⤓ Export'); bSave.addEventListener('click', () => ventApi && ventApi.exportConfig());
-    const bXlsx = el('button', 'btn btn-xlsx', '📊 Export to Excel'); bXlsx.title = 'Download this site as an Excel file: the full workbook, or just the equipment as a schedule';
+    const bXlsx = el('button', 'btn btn-xlsx', '📊 Export to Excel'); bXlsx.title = 'Download this site as an Excel file: the full workbook, or a schedule of just the equipment being added';
     const saveXlsx = make => {
       if (!ventApi) return;
       let x; try { x = make(ventApi.snapshot(), meta()); } catch (e) { toast('Couldn’t make the Excel file: ' + (e && e.message || e)); return; }
@@ -8003,7 +8021,7 @@ const SHELL = (function () {
     };
     bXlsx.addEventListener('click', () => {
       if (!ventApi) return;
-      modal('Which Excel file?', ['Full workbook: a Summary sheet and one sheet for each barn, with the equipment, the checks and the assumptions.', 'Equipment schedule: just the equipment, like a schedule in Revit. A list with the count of each item, then a sheet for each kind of equipment (fans, inlets, cool cells and so on).'], [
+      modal('Which Excel file?', ['Full workbook: a Summary sheet and one sheet for each barn, with the equipment, the checks and the assumptions.', 'Equipment schedule: just the equipment being added, like a schedule in Revit. Where the barn already has the same equipment, only the extra is listed; new equipment is listed in full. A list with the count of each item, then a sheet for each kind (fans, inlets, cool cells and so on).'], [
         { label: 'Full workbook', kind: 'primary', run: () => saveXlsx(VENT.exportXlsx) }, { label: 'Equipment schedule', run: () => saveXlsx(VENT.exportScheduleXlsx) }, { label: 'Cancel' }]);
     });
     const bLoad = el('button', 'btn', '⤒ Import'); const fileIn = el('input'); fileIn.type = 'file'; fileIn.accept = '.json,application/json'; fileIn.style.display = 'none';
