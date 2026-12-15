@@ -5028,14 +5028,22 @@ const VENT = (function () {
       let have = ex.totals[k] || 0; if (!sizes.length || (!(have > 0) && !fellBack)) return;
       let need = Math.max(prop.totals[k], c.ref > 0 ? c.ref : 0), sides = null, exLen = 0;   // exLen: how many feet of pad the barn has (cool cells)
       if (k === 'coolCell') (inst.rows.existing.coolCell || []).forEach((r, i) => { if (r && ex.rows.coolCell[i] && ex.rows.coolCell[i].cap > 0) exLen += num(r.lenFt); });
+      // The air through the pads (Matt, 2026-12-14: "Add: too much velocity through the cool cells"). A pad can pass at the pressure in its box and still run faster than a pad should (REC.padMaxFpm),
+      // and then the CFM count above says "nothing to add" for a pad the barn calls too fast. So a cool cell count is the larger of two lengths: what the pads' CFM asks for, and what keeping
+      // the air at padMaxFpm asks for (the barn's own max flow over padMaxFpm square feet of pad in all, the existing pads counted by area; the end pad that stays is part of both).
+      let velNeed = 0, velHave = 0;
+      if (k === 'coolCell' && c.flow > 0) { velNeed = c.flow / REC.padMaxFpm; (inst.rows.existing.coolCell || []).forEach((r, i) => { if (r && ex.rows.coolCell[i] && ex.rows.coolCell[i].cap > 0) velHave += num(r.lenFt) * num(r.htFt); }); }
+      const velTot = { needSf: velNeed, haveSf: velHave };
       if (k === 'coolCell' && E) {   // the end pad stays: its share of the need comes off the need, and its row (the one of that length and height) comes off what the barn has
         const eRows = inst.rows[scenario].coolCell || [], ei = eRows.findIndex((r, i) => r && num(r.lenFt) > 0 && num(r.htFt) > 0 && prop.rows.coolCell[i] && prop.rows.coolCell[i].vel > 0);
         if (ei >= 0) {
           const eNeed = prop.rows.coolCell[ei].vel * E.len * E.ht, mi = (inst.rows.existing.coolCell || []).findIndex((r, i) => r && Math.abs(num(r.lenFt) - E.len) < 1e-9 && Math.abs(num(r.htFt) - E.ht) < 1e-9 && ex.rows.coolCell[i] && ex.rows.coolCell[i].cap > 0);
-          sides = { len: E.len, ht: E.ht, cfm: eNeed }; if (mi >= 0) { have -= ex.rows.coolCell[mi].cap; exLen -= E.len; } need -= eNeed;
+          sides = { len: E.len, ht: E.ht, cfm: eNeed }; if (mi >= 0) { have -= ex.rows.coolCell[mi].cap; exLen -= E.len; velHave -= E.len * E.ht; } need -= eNeed; velNeed -= E.len * E.ht;
         }
       }
-      const div = sides ? 2 : 1, gap = need - have, covered = gap <= need * 1e-9 || (!!sides && need <= 0), options = [];   // with an end pad every count is for one of the two sides
+      const div = sides ? 2 : 1, gap = need - have, velGap = velNeed - velHave, velShort = velGap > 1e-9 * Math.max(1, Math.abs(velNeed)), options = [];   // with an end pad every count is for one of the two sides
+      const covered = (gap <= need * 1e-9 || (!!sides && need <= 0)) && !velShort;   // covered in CFM AND in air speed
+      const padFeet = (nCap, h) => { const nVel = velShort ? Math.ceil(velGap / div / h - 1e-9) : 0; return { n: Math.max(nCap, nVel), byVel: nVel > nCap }; };   // feet of pad h ft tall: the CFM's count or the air speed's, whichever is more
       let replace = null;   // the proposed table's own rows, when they list a model that is not in the barn
       if (!covered && REPLACEABLE[k]) {
         const mine = {}, pseen = {}, theirs = [];
@@ -5049,7 +5057,9 @@ const VENT = (function () {
         if (pi >= 0) {
           const pr = pRows[pi], vP = prop.rows.coolCell[pi].vel, exRows = (inst.rows.existing.coolCell || []).filter(r => r && num(r.lenFt) > 0 && num(r.htFt) > 0);
           const differs = (H != null && exRows.some(r => Math.abs(num(r.htFt) - H) > 1e-9)) || (pr.name && !exRows.some(r => r.name === pr.name));   // not the cells in the barn: another height, or a model that is not in it
-          if (differs || sides) sizes.forEach(u => { const unit = vP * u.h, n = Math.ceil(need / div / unit - 1e-9), text = (sides ? 'replace the side pads with ' : 'replace them with ') + tr(n) + ' ft of cool cell, ' + tr(u.h) + ' ft tall' + (pr.name ? ' (' + pr.name + ')' : '') + (sides ? ', on each side' : ''); if (!padReplace.some(o => o.text === text)) padReplace.push({ replace: true, n, unit, text, totalFt: (sides ? sides.len : 0) + div * n, cells: padCells(n).cells }); });   // all new pads: n feet (per side with an end pad) of the PROPOSED pad model, at each height in the barn
+          if (differs || sides) sizes.forEach(u => {   // all new pads: n feet (per side with an end pad) of the PROPOSED pad model, at each height in the barn; the air speed asks for the whole flow over padMaxFpm sq ft (less the end pad that stays)
+            const unit = vP * u.h, nCap = Math.ceil(need / div / unit - 1e-9), nVel = c.flow > 0 ? Math.ceil((c.flow / REC.padMaxFpm - (sides ? sides.len * sides.ht : 0)) / div / u.h - 1e-9) : 0, n = Math.max(nCap, nVel), byVel = nVel > nCap;
+            const text = (sides ? 'replace the side pads with ' : 'replace them with ') + tr(n) + ' ft of cool cell, ' + tr(u.h) + ' ft tall' + (pr.name ? ' (' + pr.name + ')' : '') + (sides ? ', on each side' : ''); if (!padReplace.some(o => o.text === text)) padReplace.push({ replace: true, n, unit, text, byVel, totalFt: (sides ? sides.len : 0) + div * n, cells: padCells(n).cells }); });
         }
       }
       if (!covered) {
@@ -5060,14 +5070,14 @@ const VENT = (function () {
           // keep and add: one existing piece = one option, said inline ("keep the 4 AP ACI-2-4000 and add 1 inlet (AP ACI-2-4000)"); else a heading over the group's choices
           const haves = replace ? pcs.map(u => u.haveText(u.haveN)).filter((t, i, a) => a.indexOf(t) === i) : [], keep = 'keep the ' + (haves.length === 1 ? haves[0] : 'existing') + ' and add', inline = replace && !pcs[0].listed && sizes.length === 1;
           if (replace && !inline) head = { head: keep };
-          pcs.forEach(u => { const n = Math.ceil(gap / div / u.unit - 1e-9); options.push(Object.assign({ n, unit: u.unit, text: (inline ? keep + ' ' : k === 'coolCell' && padReplace.length ? 'keep the existing pads and add ' : '') + words([{ u, n }], shared) + (sides ? ', on each side' : '') }, k === 'coolCell' ? { totalFt: (sides ? sides.len : 0) + exLen + div * n, cells: padCells(n).cells } : {}, head)); });
+          pcs.forEach(u => { const nCap = Math.ceil(gap / div / u.unit - 1e-9), pf = k === 'coolCell' ? padFeet(nCap, u.h) : { n: nCap, byVel: false }, n = pf.n; options.push(Object.assign({ n, unit: u.unit, text: (inline ? keep + ' ' : k === 'coolCell' && padReplace.length ? 'keep the existing pads and add ' : '') + words([{ u, n }], shared) + (sides ? ', on each side' : '') }, k === 'coolCell' ? { byVel: pf.byVel, totalFt: (sides ? sides.len : 0) + exLen + div * n, cells: padCells(n).cells } : {}, head)); });
           const m = MIXABLE[k] && pcs.length > 1 ? bestMix(pcs, gap / div) : null;
           if (m) options.push(Object.assign({ mix: true, n: m.n, total: m.total, parts: m.parts.map(p => ({ n: p.n, unit: p.u.unit })), text: words(m.parts, shared) + (sides ? ', on each side' : '') }, head));
         });
       }
       if (replace) options.push({ replace: true, text: replace });
       padReplace.forEach(o => options.push(o));
-      out[k] = Object.assign({ have, need, covered, list: sizes.some(u => u.listed) || !!replace || padReplace.length > 0, options }, k === 'coolCell' ? { padFt: exLen, wallFt: padWallFt(inst).all } : {}, sides ? { end: sides } : {});
+      out[k] = Object.assign({ have, need, covered, list: sizes.some(u => u.listed) || !!replace || padReplace.length > 0, options }, k === 'coolCell' ? { padFt: exLen, wallFt: padWallFt(inst).all, velocity: { maxFpm: REC.padMaxFpm, needSf: velTot.needSf, haveSf: velTot.haveSf, binds: options.some(o => o.byVel), every: options.length > 0 && options.every(o => o.byVel) } } : {}, sides ? { end: sides } : {});
     });
     // FANS (a negative farrowing room 2026-11-23; the other negative barn types the same day; positive barns of every type 2026-12-03, Dennis: "yes" to a fan "To add" for positive barns): how many more of the fans already in the barn the proposed side takes.
     // In a positive barn the fans are rated at the positive pressure (filter bank + cool cells + head loss + shutter + barn pressure, about 0.3 in.), where most published fan tables have already stopped (0.20 in.):
@@ -6921,6 +6931,8 @@ const VENT = (function () {
           const total = o => fmt(o.totalFt) + ' ft';
           if (over.length) body.appendChild($('span', 'ca-sub ca-est', over.length === r.options.length ? 'Wall space: no choice fits. The barn has about ' + fmt(r.wallFt) + ' ft of wall for cool cells and even the shortest choice makes ' + total(r.options.reduce((a, o) => o.totalFt < a.totalFt ? o : a)) + ' in all. Taller pads need less length.' : 'Wall space: not every choice fits. The barn has about ' + fmt(r.wallFt) + ' ft of wall for cool cells and the longest choice makes ' + total(r.options.reduce((a, o) => o.totalFt > a.totalFt ? o : a)) + ' in all.'));
         }
+        if (ck === 'coolCell' && r.velocity && r.velocity.binds && !r.covered)   // the air speed, not the pad's CFM, sets the count (Matt, 2026-12-14): say why, so a count that looks too big is understood
+          body.appendChild($('span', 'ca-sub', 'The air speed through the pads sets ' + (r.velocity.every ? 'this count' : 'some of these counts') + ': at max vent they should run ' + r.velocity.maxFpm + ' ft/min or less, which takes about ' + fmt(r.velocity.needSf) + ' sq ft of pad in all, and the barn has ' + fmt(r.velocity.haveSf) + ' sq ft now.'));
         if (ck === 'coolCell' && !r.covered) {   // one cool cell is usually 75 ft or less (Dennis, 2026-12-09): say how many cells a long run is
           const seen = {}, bits = [];
           r.options.forEach(o => { if (o.cells > 1 && !seen[o.n]) { seen[o.n] = 1; bits.push(fmt(o.n) + ' ft is ' + o.cells + ' cells of about ' + fmt(o.n / o.cells) + ' ft'); } });
