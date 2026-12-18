@@ -188,7 +188,7 @@ em{font-style:italic;color:var(--muted)}
 .cat-fan .eq-row{grid-template-columns:2.4fr .6fr .6fr 1.4fr .9fr .9fr .9fr .9fr 1fr}
 .cat-inlet .eq-row{grid-template-columns:2.6fr .8fr 1.5fr 1fr 1.1fr}
 .cat-inletFilter .eq-row{grid-template-columns:2.2fr .7fr .8fr .8fr 1.5fr .9fr .8fr .9fr 1fr}
-.cat-coolCell .eq-row{grid-template-columns:2.2fr .9fr .9fr 1.5fr .9fr .8fr 1.1fr}
+.cat-coolCell .eq-row{grid-template-columns:2.2fr .9fr .9fr .9fr 1.5fr .9fr .8fr 1.1fr}
 .cat-filter .eq-row{grid-template-columns:2.2fr .7fr .8fr .8fr 1.5fr .9fr .8fr .9fr 1fr}
 .cat-soffit .eq-row{grid-template-columns:1.3fr .9fr .9fr 1.5fr 1fr .9fr .9fr 1.1fr}
 .cat-shutter .eq-row{grid-template-columns:.9fr .9fr .9fr 1.5fr .9fr .9fr 1.1fr}
@@ -268,6 +268,8 @@ em{font-style:italic;color:var(--muted)}
 .ct-line{display:flex;align-items:baseline;gap:4px}
 .ct-val{font-family:var(--mono);font-size:16px;font-weight:700;color:var(--accent-700)}
 .ct-unit{font-size:10px;color:var(--muted)}
+.cat-eff{flex-basis:100%;font-size:11.5px;color:var(--muted)}
+.cat-eff[hidden],.cat-total[hidden]{display:none}
 
 .app-foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px;padding-top:14px;border-top:1px solid var(--line)}
 .view-switch{display:flex;gap:6px}
@@ -4605,6 +4607,35 @@ const VENT = (function () {
   // A pad length (ft), above 0 and up to 500: the length of the end pad that stays in the "To add" cool cell line. Anything else is ignored.
   const PAD_W_MAX = 500;
   const okPadW = v => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && isFinite(+v) && +v > 0 && +v <= PAD_W_MAX;
+  /* ---- wet pad (cool cell) thickness, cooling efficiency and leaving air ----
+     Thickness: a cool cell row is 6 in. (the default, and what every barn saved before the box existed is) or 8 in. The catalog has ONE velocity-against-pressure curve per pad (the workbook's quadratic); it is a 6 in.
+     curve. There is no published 8 in. curve yet, so an 8 in. row uses the 6 in. curve with the pressure drop at the same face velocity multiplied by 8/6 (the drop grows about with depth): the same
+     pressure moves less air, vel8(sp) = vel6(sp x 6/8). Every 8 in. row is marked unverified, like an inlet with no published table.
+     Efficiency: how much of the gap between the dry bulb and the wet bulb the pads close, by face velocity. ONE curve per thickness, used for every brand (so "not brand specific"):
+       6 in.: Munters' published CELdek 7060 curve, 150 mm (6 in.), from product sheet CELdek-PS-EN-202204 (wash rate 60 l/min/m2). The Aerotech CT pad is CELdek 15/45 flute media (7060 type). Read off the
+       sheet's chart (vector art, calibrated on its axes, good to about 0.3 points); the chart runs 150 to 492 ft/min (0.75 to 2.5 m/s). See research/cool-cell-pad-curves.md.
+       8 in.: no published Munters curve (200 mm is "on request"): the generic 8 in. curve from the 12/15 meeting slide, digitized by eye (good to 1 or 2 points), which a published CELdek 8 in. chart
+       (Sterling / Mestek EV catalog) agrees with to about 2 points. Labelled "generic wet pad curve, not brand specific".
+     Linear between the points; outside a curve's own range it is held at the end value and flagged (no extrapolation).
+     It is information only: no pass / fail check and no verdict reads it. Leaving air = dry bulb - efficiency x (dry bulb - wet bulb), shown only when the site has both design temperatures. */
+  const PAD_THICKS = ['6', '8'], PAD_THICK_DROP = { '6': 1, '8': 8 / 6 };
+  const padThickOf = r => r && String(r.thick) === '8' ? '8' : '6';
+  const padVel = (c, sp, thick) => quad(c, sp / PAD_THICK_DROP[thick === '8' ? '8' : '6']);
+  const PAD_EFF = { '6': [[150, 83.9], [200, 81.0], [250, 78.5], [300, 76.4], [350, 74.7], [400, 73.4], [450, 72.4], [492, 72.0]], '8': [[200, 88], [300, 83], [400, 81], [500, 78], [600, 78]] };
+  const padEffRange = thick => { const P = PAD_EFF[thick === '8' ? '8' : '6']; return [P[0][0], P[P.length - 1][0]]; };   // the face velocities (ft/min) a curve covers
+  const PAD_EFF_NAME = { '6': 'Munters CELdek 7060 6 in. curve', '8': 'generic wet pad curve' };
+  const padEffLabel = thick => thick === 'mixed' ? 'Munters CELdek 7060 6 in. curve (6 in. pads) and a generic wet pad curve (8 in. pads), not brand specific' : PAD_EFF_NAME[thick === '8' ? '8' : '6'] + ', not brand specific';
+  function padEffAt(thick, fpm) {   // { eff (percent), clamp: 'low' | 'high' | null }
+    const P = PAD_EFF[thick === '8' ? '8' : '6'];
+    if (fpm <= P[0][0]) return { eff: P[0][1], clamp: fpm < P[0][0] ? 'low' : null };
+    if (fpm >= P[P.length - 1][0]) return { eff: P[P.length - 1][1], clamp: fpm > P[P.length - 1][0] ? 'high' : null };
+    for (let i = 1; i < P.length; i++) if (fpm <= P[i][0]) { const a = P[i - 1], b = P[i]; return { eff: a[1] + (b[1] - a[1]) * (fpm - a[0]) / (b[0] - a[0]), clamp: null }; }
+    return { eff: P[P.length - 1][1], clamp: null };
+  }
+  // Design dry / wet bulb (deg F) of a site, for the leaving air estimate: 40 to 120, anything else is refused (like the static pressure boxes)
+  const TEMP_MIN = 40, TEMP_MAX = 120;
+  const okTemp = v => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && isFinite(+v) && +v >= TEMP_MIN && +v <= TEMP_MAX;
+  const padLeaving = (dry, wet, effPct) => dry - effPct / 100 * (dry - wet);
   // The filter bank is bought in frame units 3 filters high: 3H x 2W (6 filters) or 3H x 1W (3 filters). The "To add" filter bank options count those units.
   const FILTER_UNIT_HIGH = 3, FILTER_UNIT_WIDE = [2, 1];
   /* ---- pressure type of the air path (per scenario) and kind of site ----
@@ -4888,6 +4919,7 @@ const VENT = (function () {
     const b = { length: num(inst.building.length), width: num(inst.building.width), height: num(inst.building.height), inventory: num(inst.building.inventory), crossVent: inst.building.crossVent || 'No', centerTunnel: inst.building.centerTunnel || 'No',
       fanFactor: 1 - frOf(config, inst) / 100, headLoss: hlOf(config, inst), filterFactor: 1 + foOf(config, inst) / 100, openingCoeff: ocOf(config, inst), far, rooms: far ? Math.max(1, num(inst.building.rooms) || 1) : 1,
       fanMode: modeOf(inst, scenario, 'fan'), fanMinMode: modeOf(inst, scenario, 'fanMin'), pressure: pressureOf(config, scenario), barnPressure: bpOf(config, inst) };
+    if (config && okTemp(config.designDryF)) b.designDryF = +config.designDryF; if (config && okTemp(config.designWetF)) b.designWetF = +config.designWetF;   // the site's design weather: only the leaving air estimate reads it
     const sp = {}; Object.keys(inst.sp[scenario]).forEach(k => { const raw = inst.sp[scenario][k]; if (k === 'fanMin' && (raw === '' || raw == null)) return; sp[k] = num(raw); });
     if (sp.damper == null && sp.shutter != null) sp.damper = sp.shutter;   // a barn that never had a damper pressure rates it like the shutter
     const rq = reqsOf(inst); if (rq) b.reqs = rq;   // required CFM typed for a Sufficient / Insufficient check
@@ -4982,7 +5014,7 @@ const VENT = (function () {
     const UNIT = {   // one existing row -> null (not a piece of anything) or a list of pieces
       inlet: (r, rr) => num(r.qty) > 0 && rr.cfm > 0 ? [piece([r.mfg, r.model].join('|'), rr.cfm, n => pl(n, 'inlet'), who(r), { haveN: num(r.qty), haveText: n => n + ' ' + who(r), plain: n => pl(n, 'inlet') + ' (' + who(r) + ')' })] : null,
       inletFilter: (r, rr) => num(r.qty) > 0 && num(r.w) > 0 && num(r.h) > 0 && rr.cfmEach > 0 ? [piece([r.mfg, r.type, num(r.w), num(r.h)].join('|'), rr.cfmEach, n => pl(n, 'inlet filter') + ', each ' + tr(r.w) + '×' + tr(r.h) + ' in.', nm(r.type), { haveN: num(r.qty), haveText: n => n + ' ' + nm(r.type) + ' (' + tr(r.w) + '×' + tr(r.h) + ' in.)', plain: n => pl(n, 'inlet filter') + ', each ' + tr(r.w) + '×' + tr(r.h) + ' in. (' + nm(r.type) + ')' })] : null,
-      coolCell: (r, rr) => { if (!(num(r.lenFt) > 0 && num(r.htFt) > 0 && rr.cap > 0)) return null; const h = H != null ? H : num(r.htFt); return [piece([r.mfg, r.name, h].join('|'), rr.vel * h, n => tr(n) + ' ft of cool cell, ' + tr(h) + ' ft tall', r.name || '', { h, haveN: num(r.lenFt) })]; },   // a run, like soffit: unit = CFM of ONE FOOT of the pad (any length can be built), so n is feet
+      coolCell: (r, rr) => { if (!(num(r.lenFt) > 0 && num(r.htFt) > 0 && rr.cap > 0)) return null; const h = H != null ? H : num(r.htFt); const th = padThickOf(r); return [piece([r.mfg, r.name, h, th].join('|'), rr.vel * h, n => tr(n) + ' ft of cool cell, ' + tr(h) + ' ft tall' + (th === '8' ? ', 8 in. thick' : ''), r.name || '', { h, haveN: num(r.lenFt) })]; },   // a run, like soffit: unit = CFM of ONE FOOT of the pad (any length can be built), so n is feet
       filter: (r, rr) => {
         if (!(num(r.qty) > 0 && num(r.w) > 0 && num(r.h) > 0 && rr.cfmEach > 0)) return null;
         const size = [r.mfg, r.type, num(r.w), num(r.h)].join('|');
@@ -5056,10 +5088,10 @@ const VENT = (function () {
         const pRows = inst.rows[scenario].coolCell || [], pi = pRows.findIndex((r, i) => r && num(r.lenFt) > 0 && num(r.htFt) > 0 && prop.rows.coolCell[i] && prop.rows.coolCell[i].vel > 0);
         if (pi >= 0) {
           const pr = pRows[pi], vP = prop.rows.coolCell[pi].vel, exRows = (inst.rows.existing.coolCell || []).filter(r => r && num(r.lenFt) > 0 && num(r.htFt) > 0);
-          const differs = (H != null && exRows.some(r => Math.abs(num(r.htFt) - H) > 1e-9)) || (pr.name && !exRows.some(r => r.name === pr.name));   // not the cells in the barn: another height, or a model that is not in it
+          const differs = (H != null && exRows.some(r => Math.abs(num(r.htFt) - H) > 1e-9)) || (pr.name && !exRows.some(r => r.name === pr.name)) || exRows.some(r => padThickOf(r) !== padThickOf(pr));   // not the cells in the barn: another height, another thickness, or a model that is not in it
           if (differs || sides) sizes.forEach(u => {   // all new pads: n feet (per side with an end pad) of the PROPOSED pad model, at each height in the barn; the air speed asks for the whole flow over padMaxFpm sq ft (less the end pad that stays)
             const unit = vP * u.h, nCap = Math.ceil(need / div / unit - 1e-9), nVel = c.flow > 0 ? Math.ceil((c.flow / REC.padMaxFpm - (sides ? sides.len * sides.ht : 0)) / div / u.h - 1e-9) : 0, n = Math.max(nCap, nVel), byVel = nVel > nCap;
-            const text = (sides ? 'replace the side pads with ' : 'replace them with ') + tr(n) + ' ft of cool cell, ' + tr(u.h) + ' ft tall' + (pr.name ? ' (' + pr.name + ')' : '') + (sides ? ', on each side' : ''); if (!padReplace.some(o => o.text === text)) padReplace.push({ replace: true, n, unit, text, byVel, totalFt: (sides ? sides.len : 0) + div * n, cells: padCells(n).cells }); });
+            const text = (sides ? 'replace the side pads with ' : 'replace them with ') + tr(n) + ' ft of cool cell, ' + tr(u.h) + ' ft tall' + (padThickOf(pr) === '8' ? ', 8 in. thick' : '') + (pr.name ? ' (' + pr.name + ')' : '') + (sides ? ', on each side' : ''); if (!padReplace.some(o => o.text === text)) padReplace.push({ replace: true, n, unit, text, byVel, totalFt: (sides ? sides.len : 0) + div * n, cells: padCells(n).cells }); });
         }
       }
       if (!covered) {
@@ -5412,15 +5444,15 @@ const VENT = (function () {
       coolRows = clone(pr.coolCell); const padRows = coolRows.filter(r => r && r.mfg && num(r.htFt) > 0 && num(r.lenFt) > 0), area = padRows.reduce((s, r) => s + num(r.htFt) * num(r.lenFt), 0), len = padRows.reduce((s, r) => s + num(r.lenFt), 0);
       coolInfo = { held: true, len, ht: len > 0 ? area / len : 0, capped: false, maxLen: barnWallFt, area, faceV: area > 0 ? shareMax / area : 0 };
     } else if (wantsCool && fanMax > 0) {
-      let s = pickRow('coolCell', 'name'); s = s ? { mfg: s.mfg, name: s.name } : (() => { const m = D.coolCells.Munters ? 'Munters' : Object.keys(D.coolCells)[0]; return m ? { mfg: m, name: D.coolCells[m][0].m } : null; })();   // Munters Aerotech CT (CelDek) on JEG's plans
-      const c = s ? cat.coolCell.coeff(s.mfg, s.name) : null; const vel = c ? quad(c, sp.coolCell) : 0;
+      let s = pickRow('coolCell', 'name'); s = s ? { mfg: s.mfg, name: s.name, thick: padThickOf(s) } : (() => { const m = D.coolCells.Munters ? 'Munters' : Object.keys(D.coolCells)[0]; return m ? { mfg: m, name: D.coolCells[m][0].m, thick: '6' } : null; })();   // Munters Aerotech CT (CelDek) on JEG's plans; a pad you set to 8 in. stays 8 in.
+      const c = s ? cat.coolCell.coeff(s.mfg, s.name) : null; const vel = c ? padVel(c, sp.coolCell, s.thick) : 0;
       if (vel > 0) {
         const maxLen = barnWallFt;                                    // sidewalls (both) for a barn; the barn's long outside wall for a farrowing building
         const fanBarn = shareMax;                                     // all rooms together (R = 1 for any other barn), and every other area of a combined barn
         const padArea = Math.max(fanBarn * FF / vel, fanBarn / REC.padFaceFpm);   // the template's check (× Filter Oversizing), and never faster than the pad design velocity (OMAFRA / UGA 250–350 fpm; JEG ≈ 230)
         const ht = Math.max(4, Math.min(REC.padHeightFt, H - 2)); let len = Math.ceil(padArea / ht);   // 6 ft, as on every JEG pad; shorter only if the wall is under 8 ft
         let capped = false; if (len > maxLen) { len = Math.floor(maxLen); capped = true; }
-        coolRows = [{ mfg: s.mfg, name: s.name, lenFt: String(len), htFt: String(ht) }]; coolInfo = { len, ht, capped, need: Math.ceil(padArea / ht), maxLen, faceV: fanBarn / (len * ht) };
+        coolRows = [Object.assign({ mfg: s.mfg, name: s.name, lenFt: String(len), htFt: String(ht) }, s.thick === '8' ? { thick: '8' } : {})]; coolInfo = { len, ht, capped, need: Math.ceil(padArea / ht), maxLen, faceV: fanBarn / (len * ht) };
       }
     }
 
@@ -5778,6 +5810,11 @@ const VENT = (function () {
       row('Head loss, in/100 ft', same(fmt(hlOf(config, inst), 3)), same(fmt(hlOf(config, inst), 3)));
       row('Filter oversizing, %', same(fmt(foOf(config, inst), 1)), same(fmt(foOf(config, inst), 1)));
       row('Opening coefficient (soffit / shutter)', same(fmt(ocOf(config, inst), 2)), same(fmt(ocOf(config, inst), 2)));
+      // how well the pads cool, from the published 6 in. curve and the generic 8 in. curve (information only: no check reads it); the leaving air only when the site has both design temperatures
+      const effCell = r => r.coolEff ? fmt(r.coolEff.eff, 0) + ' <span class="pmode">(' + fmt(r.coolEff.fpm, 0) + ' ft/min through the pads; ' + padEffLabel(r.coolEff.thick) + ')</span>' : '—';
+      if (ex.coolEff || pr.coolEff) row('Cool cell efficiency, %', effCell(ex), effCell(pr));
+      const leaveCell = r => r.coolEff && r.coolEff.leaving != null ? fmt(r.coolEff.leaving, 1) + ' <span class="pmode">(' + fmt(r.coolEff.dry, 0) + ' dry bulb, ' + fmt(r.coolEff.wet, 0) + ' wet bulb)</span>' : '—';
+      if ((ex.coolEff && ex.coolEff.leaving != null) || (pr.coolEff && pr.coolEff.leaving != null)) row('Leaving air from the cool cells, °F', leaveCell(ex), leaveCell(pr));
       row('Target: air exchange (max), sec', rng(lim.airExchangeSec) + gmark('airExch'), rng(lim.airExchangeSec) + gmark('airExch'));
       row('Target: CFM / pig (max)', rng(lim.flowMax) + gmark('perHeadMax'), rng(lim.flowMax) + gmark('perHeadMax'));
       row('Target: CFM / pig (min)', rng(lim.flowMin) + gmark('perHeadMin'), rng(lim.flowMin) + gmark('perHeadMin'));
@@ -5800,7 +5837,7 @@ const VENT = (function () {
         if (ck === 'fan' && r.model) parts.push(esc([r.mfg, r.series, r.model].filter(Boolean).join(' ')) + (r.qty ? ' ×' + r.qty : '') + (r.noCount && num(r.qty) > 0 ? ' (not counted in max CFM)' : ''));
         else if (ck === 'inlet' && r.model) parts.push(esc([r.mfg, r.model].filter(Boolean).join(' ')) + (r.qty ? ' ×' + r.qty : ''));
         else if ((ck === 'inletFilter' || ck === 'filter') && r.type) parts.push(esc([r.mfg, r.type].filter(Boolean).join(' ')) + (r.qty ? ' ×' + r.qty : '') + (r.w && r.h ? ' (' + r.w + '×' + r.h + 'in)' : ''));
-        else if (ck === 'coolCell' && r.name) parts.push(esc([r.mfg, r.name].filter(Boolean).join(' ')) + (r.lenFt && r.htFt ? ' (' + r.lenFt + '×' + r.htFt + 'ft)' : ''));
+        else if (ck === 'coolCell' && r.name) parts.push(esc([r.mfg, r.name].filter(Boolean).join(' ')) + (r.lenFt && r.htFt ? ' (' + r.lenFt + '×' + r.htFt + 'ft, ' + padThickOf(r) + ' in. thick)' : ''));
         else if (ck === 'soffit' && r.type) parts.push(esc(r.type) + (r.lenFt ? ' ' + r.lenFt + 'ft' : ''));
         else if ((ck === 'shutter' || ck === 'damper') && (r.number || r.lenFt)) parts.push((r.number ? r.number + ' × ' : '') + (r.lenFt ? r.lenFt + 'ft' : ''));
       });
@@ -5968,7 +6005,7 @@ const VENT = (function () {
         if (ck === 'fan' && r.model) { make = r.mfg; model = [r.series, r.model].filter(Boolean).join(' '); minQty = qtyOf(r.minQty); each = rr.factored; total = rr.total; minTotal = rr.minCFM; tag = noteLabel('fan', rr); }
         else if (ck === 'inlet' && r.model) { make = r.mfg; model = r.model; each = rr.cfm; total = rr.total; tag = noteLabel('inlet', rr); }
         else if ((ck === 'inletFilter' || ck === 'filter') && r.type) { make = r.mfg; model = r.type; size = r.w && r.h ? r.w + ' × ' + r.h + ' in' : ''; each = rr.cfmEach; total = rr.total; tag = 'Workbook curve'; }
-        else if (ck === 'coolCell' && r.name) { make = r.mfg; model = r.name; size = r.lenFt && r.htFt ? r.lenFt + ' × ' + r.htFt + ' ft' : ''; qty = null; total = rr.cap; tag = 'Workbook curve'; }
+        else if (ck === 'coolCell' && r.name) { make = r.mfg; model = r.name; size = r.lenFt && r.htFt ? r.lenFt + ' × ' + r.htFt + ' ft, ' + padThickOf(r) + ' in. thick' : ''; qty = null; total = rr.cap; tag = rr.unverified ? 'Estimated: the 6 in. curve with the pressure drop scaled by 8/6 (unverified)' : 'Workbook curve'; }
         else if (ck === 'soffit' && r.type) { model = r.type; size = [r.lenFt ? r.lenFt + ' ft' : '', r.widthIn ? r.widthIn + ' in wide' : ''].filter(Boolean).join(', '); qty = null; total = rr.total; tag = 'Velocity formula (4005 × √SP × opening coefficient)'; }
         else if ((ck === 'shutter' || ck === 'damper') && (r.number || r.lenFt)) { size = [r.number ? r.number + ' ×' : '', r.lenFt ? r.lenFt + ' ft' : '', r.widthIn ? r.widthIn + ' in wide' : ''].filter(Boolean).join(' '); qty = null; total = rr.total; tag = 'Velocity formula (4005 × √SP × opening coefficient)'; }
         else return;
@@ -6012,6 +6049,8 @@ const VENT = (function () {
       A('Head loss, in/100 ft', () => ({ num: R(hlOf(config, inst), 3) }));
       A('Filter oversizing, %', () => ({ num: R(foOf(config, inst), 1) }));
       A('Opening coefficient (soffit / shutter)', () => ({ num: R(ocOf(config, inst), 2) }));
+      if (sections.some(([nm, res]) => res.coolEff)) A('Cool cell efficiency, %', res => res.coolEff ? ({ num: R(res.coolEff.eff, 0), note: fmt(res.coolEff.fpm, 0) + ' ft/min through the pads; ' + padEffLabel(res.coolEff.thick) }) : ({ text: '—' }));
+      if (sections.some(([nm, res]) => res.coolEff && res.coolEff.leaving != null)) A('Leaving air from the cool cells, °F', res => res.coolEff && res.coolEff.leaving != null ? ({ num: R(res.coolEff.leaving, 1), note: fmt(res.coolEff.dry, 0) + ' dry bulb, ' + fmt(res.coolEff.wet, 0) + ' wet bulb' }) : ({ text: '—' }));
       const rng = limText, tg = inst.targets || {}, gmark = k => tg[k] ? ' (set for this barn)' : '';   // a goal the barn was given says so, as in the report
       A('Target: air exchange (max), sec', () => ({ text: rng(lim.airExchangeSec) + gmark('airExch') })); A('Target: CFM / pig (max)', () => ({ text: rng(lim.flowMax) + gmark('perHeadMax') }));
       A('Target: CFM / pig (min)', () => ({ text: rng(lim.flowMin) + gmark('perHeadMin') })); A('Target: air speed, ft/min', () => ({ text: rng(lim.airSpeed) + gmark('airSpeed') }));
@@ -6048,7 +6087,7 @@ const VENT = (function () {
   const SCHED_RUN = { coolCell: 1, soffit: 1 };                                         // counted in feet, not in pieces
   // what a line is the same as (the same make, model and size), whether it is a line of equipment at all, and how much of it the line has: pieces, or feet of a run
   const SCHED_KEY = { fan: r => [r.mfg, r.series, r.model], inlet: r => [r.mfg, r.model], inletFilter: r => [r.mfg, r.type, num(r.w), num(r.h)], filter: r => [r.mfg, r.type, num(r.w), num(r.h)],
-    coolCell: r => [r.mfg, r.name, num(r.htFt)], soffit: r => [r.type, num(r.widthIn)], shutter: r => [num(r.lenFt), num(r.widthIn)], damper: r => [num(r.lenFt), num(r.widthIn)] };
+    coolCell: r => [r.mfg, r.name, num(r.htFt), padThickOf(r)], soffit: r => [r.type, num(r.widthIn)], shutter: r => [num(r.lenFt), num(r.widthIn)], damper: r => [num(r.lenFt), num(r.widthIn)] };
   const SCHED_KIND = { fan: r => !!r.model, inlet: r => !!r.model, inletFilter: r => !!r.type, filter: r => !!r.type, coolCell: r => !!r.name, soffit: r => !!r.type, shutter: () => true, damper: () => true };
   const SCHED_HAS = { fan: r => num(r.qty), inlet: r => num(r.qty), inletFilter: r => num(r.qty), filter: r => num(r.qty), coolCell: r => num(r.lenFt), soffit: r => num(r.lenFt), shutter: r => num(r.number), damper: r => num(r.number) };
   function scheduleModel(config, meta) {
@@ -6074,11 +6113,11 @@ const VENT = (function () {
           if (ck === 'fan') Object.assign(it, { make: r.mfg || '', series: r.series || '', model: r.model, each: rr.factored, cap: share(rr.total) });
           else if (ck === 'inlet') Object.assign(it, { make: r.mfg || '', model: r.model, each: rr.cfm, cap: share(rr.total) });
           else if (ck === 'inletFilter' || ck === 'filter') Object.assign(it, { make: r.mfg || '', model: r.type, w: num(r.w) || null, h: num(r.h) || null, each: rr.cfmEach, cap: share(rr.total), fv: rr.fv });
-          else if (ck === 'coolCell') Object.assign(it, { make: r.mfg || '', model: r.name, htFt: num(r.htFt) || null, cap: share(rr.cap), vel: rr.vel });
+          else if (ck === 'coolCell') Object.assign(it, { make: r.mfg || '', model: r.name, htFt: num(r.htFt) || null, thick: Number(padThickOf(r)), cap: share(rr.cap), vel: rr.vel });
           else if (ck === 'soffit') Object.assign(it, { model: r.type, widthIn: num(r.widthIn) || null, cap: share(rr.total) });
           else Object.assign(it, { pieceLen: num(r.lenFt) || null, widthIn: num(r.widthIn) || null, cap: share(rr.total) });   // a shutter or a min vent damper
           it.total = r3(add * it.rooms);   // pieces in the building (a farrowing room's equipment times its rooms), or feet of run (one "room")
-          it.size = ck === 'inletFilter' || ck === 'filter' ? (it.w && it.h ? it.w + ' × ' + it.h + ' in' : '') : ck === 'coolCell' ? (it.htFt ? it.htFt + ' ft tall' : '') : ck === 'soffit' ? (it.widthIn ? it.widthIn + ' in wide' : '')
+          it.size = ck === 'inletFilter' || ck === 'filter' ? (it.w && it.h ? it.w + ' × ' + it.h + ' in' : '') : ck === 'coolCell' ? (it.htFt ? it.htFt + ' ft tall, ' + it.thick + ' in. thick' : '') : ck === 'soffit' ? (it.widthIn ? it.widthIn + ' in wide' : '')
             : (ck === 'shutter' || ck === 'damper') ? [it.pieceLen ? it.pieceLen + ' ft' : '', it.widthIn ? it.widthIn + ' in wide' : ''].filter(Boolean).join(' × ') : '';
           items.push(it);
         });
@@ -6086,7 +6125,7 @@ const VENT = (function () {
     }));
     // marks: one for each distinct kind of equipment (its make, model and size, not its quantity or length), numbered in the order they first appear
     const marks = {}, counts = {}, prefix = {}; SCHED.forEach(([ck, , p]) => { prefix[ck] = p; counts[ck] = 0; });
-    items.forEach(it => { const key = norm([it.ck, it.make, it.series, it.model, it.w, it.h, it.ck === 'coolCell' ? it.htFt : '', it.ck === 'soffit' ? it.widthIn : '', it.ck === 'shutter' || it.ck === 'damper' ? it.pieceLen + 'x' + it.widthIn + (it.pos ? '+' : '') : '']);
+    items.forEach(it => { const key = norm([it.ck, it.make, it.series, it.model, it.w, it.h, it.ck === 'coolCell' ? it.htFt : '', it.ck === 'coolCell' ? it.thick : '', it.ck === 'soffit' ? it.widthIn : '', it.ck === 'shutter' || it.ck === 'damper' ? it.pieceLen + 'x' + it.widthIn + (it.pos ? '+' : '') : '']);
       if (!marks[key]) marks[key] = prefix[it.ck] + '-' + (++counts[it.ck]); it.mark = marks[key]; });
     const shName = modes.length && modes.every(m => m === POS) ? 'Max vent shutters' : 'Shutters';
     const catName = (ck, pos) => ck === 'shutter' ? (pos ? 'Max vent shutters' : 'Shutters') : SCHED.find(c => c[0] === ck)[1];   // the sheet is named for the kind of shutter when every side is positive; a row always says which it is
@@ -6109,7 +6148,7 @@ const VENT = (function () {
       fan: common.concat([['Make', 22, it => T(it.make)], ['Series', 18, it => T(it.series)], ['Model', 34, it => T(it.model)]], amount(''), totalAdd, [['CFM each', 10, it => N(it.each, S.INT)]], added),
       inlet: common.concat(sizeCols, amount(''), totalAdd, [['CFM each', 10, it => N(it.each, S.INT)]], added),
       inletFilter: common.concat(sizeCols, [['Width, in', 10, it => N(it.w, S.GEN)], ['Height, in', 10, it => N(it.h, S.GEN)]], amount(''), totalAdd, [['Face velocity, ft/min', 13, it => N(it.fv, S.INT)], ['CFM each', 10, it => N(it.each, S.INT)]], added),
-      coolCell: common.concat(sizeCols, [['Height, ft', 10, it => N(it.htFt, S.GEN)]], amount(', ft'), [['Velocity, ft/min', 12, it => N(it.vel, S.DEC1)]], added),
+      coolCell: common.concat(sizeCols, [['Height, ft', 10, it => N(it.htFt, S.GEN)], ['Thickness, in', 12, it => N(it.thick, S.GEN)]], amount(', ft'), [['Velocity, ft/min', 12, it => N(it.vel, S.DEC1)]], added),
       soffit: common.concat([['Type', 24, it => T(it.model)], ['Width, in', 10, it => N(it.widthIn, S.GEN)]], amount(', ft'), added),
       shutter: common.concat([['Kind', 16, it => T(it.ck === 'damper' ? 'Min vent damper' : it.pos ? 'Max vent shutter' : 'Shutter')], ['Length, ft', 10, it => N(it.pieceLen, S.GEN)], ['Width, in', 10, it => N(it.widthIn, S.GEN)]], amount(''), totalAdd, added)
     };
@@ -6164,7 +6203,7 @@ const VENT = (function () {
       inputs: [{ k: 'pick', label: 'Inlet filter — model / brand', pick: 'inletFilter', fields: ['mfg', 'type'] }, { k: 'qty', label: 'Qty', num: 1 }, { k: 'w', label: 'Width, in', num: 1 }, { k: 'h', label: 'Height, in', num: 1 }],
       outputs: [{ k: 'fv', label: 'Face Vel' }, { k: 'area', label: 'Area, SF', dec: 1 }, { k: 'cfmEach', label: 'CFM/Filter' }, { k: 'total', label: 'Total CFM' }] },
     coolCell: { title: 'Cool Cells', rows: 4, group: 'coolCell',
-      inputs: [{ k: 'pick', label: 'Cool cell — type model / brand', pick: 'coolCell', fields: ['mfg', 'name'] }, { k: 'lenFt', label: 'Length, ft', num: 1 }, { k: 'htFt', label: 'Height, ft', num: 1 }],
+      inputs: [{ k: 'pick', label: 'Cool cell — type model / brand', pick: 'coolCell', fields: ['mfg', 'name'] }, { k: 'lenFt', label: 'Length, ft', num: 1 }, { k: 'htFt', label: 'Height, ft', num: 1 }, { k: 'thick', label: 'Thickness, in', sel: 'padThick', def: '6' }],
       outputs: [{ k: 'vel', label: 'Velocity', dec: 1 }, { k: 'area', label: 'Area, SF' }, { k: 'cap', label: 'Capacity CFM' }] },
     filter: { title: 'Filter Bank', hint: 'Main filter wall / bank — whole-barn air (e.g. PRRS filtration)', rows: 6, group: 'filter',
       inputs: [{ k: 'pick', label: 'Filter — model / brand', pick: 'filter', fields: ['mfg', 'type'] }, { k: 'qty', label: 'Qty', num: 1 }, { k: 'w', label: 'Width, in', num: 1 }, { k: 'h', label: 'Height, in', num: 1 }],
@@ -6186,7 +6225,7 @@ const VENT = (function () {
     inletMfg: () => cat.inlet.mfgs(), inletModel: r => cat.inlet.models(r.mfg),
     inletFilterMfg: () => cat.inletFilter.mfgs(), inletFilterType: r => cat.inletFilter.models(r.mfg),
     coolCellMfg: () => cat.coolCell.mfgs(), coolCellName: r => cat.coolCell.models(r.mfg),
-    filterMfg: () => cat.filter.mfgs(), filterType: r => cat.filter.models(r.mfg), soffitType: () => cat.soffit.types()
+    filterMfg: () => cat.filter.mfgs(), filterType: r => cat.filter.models(r.mfg), soffitType: () => cat.soffit.types(), padThick: () => PAD_THICKS
   };
   const BUILDING_FIELDS = {
     std: [{ k: 'length', label: 'Pig Space Length', unit: 'ft' }, { k: 'width', label: 'Pig Space Width', unit: 'ft' }, { k: 'height', label: 'Pig Space Height', unit: 'ft' }, { k: 'inventory', label: 'Inventory', unit: 'head' }],
@@ -6211,7 +6250,9 @@ const VENT = (function () {
     let ifTot = 0;
     out.rows.inletFilter = rows.inletFilter.map(r => { const c = r.type ? cat.inletFilter.coeff(r.mfg, r.type) : null; const fv = c ? quad(c, sp.inletFilter) : null; const area = (num(r.w) * num(r.h)) / 144; const cfmEach = fv != null ? fv * area : null; const total = cfmEach != null ? cfmEach * num(r.qty) : null; ifTot += total || 0; return { fv, area: r.type ? area : null, cfmEach, total }; });
     let ccTot = 0, ccArea = 0;
-    out.rows.coolCell = rows.coolCell.map(r => { const c = r.name ? cat.coolCell.coeff(r.mfg, r.name) : null; const vel = c ? quad(c, sp.coolCell) : null; const area = r.mfg ? num(r.htFt) * num(r.lenFt) : 0; const cap = vel != null ? vel * area : null; ccTot += cap || 0; ccArea += area; return { vel, area: r.mfg ? area : null, cap }; });
+    out.rows.coolCell = rows.coolCell.map(r => { const c = r.name ? cat.coolCell.coeff(r.mfg, r.name) : null; const thick = padThickOf(r); const vel = c ? padVel(c, sp.coolCell, thick) : null; const area = r.mfg ? num(r.htFt) * num(r.lenFt) : 0; const cap = vel != null ? vel * area : null; ccTot += cap || 0; ccArea += area;
+      const est = !!(c && thick === '8' && area > 0); if (est) flag('unverified', 'Cool cell ' + lbl(r.mfg, r.name) + ', 8 in.: estimated (the 6 in. curve with the pressure drop scaled by 8/6; no published 8 in. curve)');
+      return { vel, area: r.mfg ? area : null, cap, thick, unverified: est }; });
     let flTot = 0;
     out.rows.filter = rows.filter.map(r => { const c = r.type ? cat.filter.coeff(r.mfg, r.type) : null; const fv = c ? quad(c, sp.filter) : null; const area = (num(r.w) * num(r.h)) / 144; const cfmEach = fv != null ? fv * area : null; const total = cfmEach != null ? cfmEach * num(r.qty) : null; flTot += total || 0; return { fv, area: r.type ? area : null, cfmEach, total }; });
     let sfTot = 0; const sfVel = 4005 * Math.sqrt(sp.soffit) * oc;
@@ -6307,7 +6348,16 @@ const VENT = (function () {
     // How fast the air runs through the pads at max flow (the flow the check holds them to, without the Filter Oversizing, over the pad area). A pad that passes only because the pressure in its box was raised
     // (a locked pad that is too short has it raised for it) can run far faster than a pad should: the check then says so (fast) instead of a plain Sufficient. The flow is the barn's own, even when a required CFM was typed for the check.
     { const cc = out.checks.coolCell, flow = cc ? (cc.typed ? cc.calc : cc.ref) / FF : 0;
-      if (cc && ccArea > 0 && flow > 0) { cc.flow = flow; cc.area = ccArea; cc.fpm = flow / ccArea; cc.fast = cc.fpm > REC.padMaxFpm + 1e-9; } }
+      if (cc && ccArea > 0 && flow > 0) { cc.flow = flow; cc.area = ccArea; cc.fpm = flow / ccArea; cc.fast = cc.fpm > REC.padMaxFpm + 1e-9;
+        // How well the pads cool at that face velocity (information only: nothing above or below reads it). Pads of two thicknesses in one barn: each thickness's efficiency, weighted by its area.
+        const byT = { '6': 0, '8': 0 }; out.rows.coolCell.forEach(rr => { if (rr && rr.area > 0) byT[rr.thick] += rr.area; });
+        const e6 = padEffAt('6', cc.fpm), e8 = padEffAt('8', cc.fpm), tot6 = byT['6'] + byT['8'];
+        const eff = tot6 > 0 ? (e6.eff * byT['6'] + e8.eff * byT['8']) / tot6 : e6.eff;
+        const clamps = []; [['6', e6], ['8', e8]].forEach(([t, e]) => { if (byT[t] > 0 && e.clamp) { const rg = padEffRange(t); clamps.push({ thick: t, dir: e.clamp, lo: rg[0], hi: rg[1] }); } });   // each thickness is held at the end of ITS OWN curve
+        const clamp = clamps.length ? clamps[0].dir : null;
+        const dry = b.designDryF != null && okTemp(b.designDryF) ? +b.designDryF : null, wet = b.designWetF != null && okTemp(b.designWetF) ? +b.designWetF : null;
+        out.coolEff = { fpm: cc.fpm, eff, clamp, clamps, thick: byT['6'] > 0 && byT['8'] > 0 ? 'mixed' : byT['8'] > 0 ? '8' : '6', dry, wet, leaving: dry != null && wet != null && wet <= dry ? padLeaving(dry, wet, eff) : null };
+        clamps.forEach(k => flag('beyond', 'Cool cell efficiency: ' + Math.round(cc.fpm) + ' ft/min is ' + (k.dir === 'low' ? 'below' : 'above') + ' the ' + k.lo + ' to ' + k.hi + ' ft/min of the ' + PAD_EFF_NAME[k.thick] + (byT['6'] > 0 && byT['8'] > 0 ? ' (' + k.thick + ' in. pads)' : '') + '; held at its value at ' + (k.dir === 'low' ? k.lo : k.hi) + ' ft/min')); } }
     const range = (v, lim) => !lim ? { label: 'no limit', s: 'na' } : v == null ? { label: '—', s: 'na' } : (lim[0] != null && v < lim[0]) ? { label: 'Too Low', s: 'low' } : (lim[1] != null && v > lim[1]) ? { label: 'Too High', s: 'high' } : { label: 'Within Range', s: 'ok' };
     out.ranges = { airExch: range(T.airExchSec, limits.airExchangeSec), perHeadMin: range(T.perHeadMin, limits.flowMin), perHeadMax: range(T.perHeadMax, limits.flowMax), airSpeed: range(T.airSpeedMax, limits.airSpeed) };
     // the other boxes have no goal unless the barn was given one
@@ -6349,6 +6399,8 @@ const VENT = (function () {
       if (rr.sqrtRule) tx.push(['warn', 'Rated at ' + t3(rr.ratedAt) + ' in., square root rule']);
       if (rr.clamped) tx.push(['warn', 'Held at the last published flow (self-opening inlet, ' + t3(rr.maxSp) + ' in.)']);
       else if (rr.outside) tx.push(['warn', 'Beyond published data (' + span + ' in.)']);
+    } else if (ck === 'coolCell') {
+      if (rr.unverified) tx.push(['warn', 'Estimated for 8 in. pads: the 6 in. curve with the pressure drop scaled by 8/6 (no published 8 in. curve)']);
     }
     return tx;
   }
@@ -6394,8 +6446,8 @@ const VENT = (function () {
     initInstances(opts.startEmpty === true);
 
     // kind / pressure / barnPressure are written only when a site has them (a plain sow, negative / negative site saves exactly what it always did)
-    const snapshot = () => { const o = { v: 2, fanReductionPct: STATE.fanReductionPct, headLoss: STATE.headLoss, filterOversizingPct: STATE.filterOversizingPct, openingCoeff: STATE.openingCoeff, types: STATE.types, activeType: STATE.activeType, idx: STATE.idx, instances: STATE.instances }; if (STATE.kind === 'finishing') o.kind = 'finishing'; if (STATE.pressure) o.pressure = STATE.pressure; if (STATE.barnPressure != null) o.barnPressure = STATE.barnPressure; return o; };
-    function loadSnap(o) { if (!o || !o.instances) return false; STATE.fanReductionPct = o.fanReductionPct != null ? o.fanReductionPct : STATE.fanReductionPct; STATE.headLoss = o.headLoss != null ? o.headLoss : STATE.headLoss; STATE.filterOversizingPct = o.filterOversizingPct != null ? o.filterOversizingPct : D.farmWide.filterOversizingPct; STATE.openingCoeff = okOC(o.openingCoeff) ? +o.openingCoeff : undefined; STATE.kind = o.kind === 'finishing' ? 'finishing' : undefined; STATE.pressure = o.pressure && (o.pressure.existing === POS || o.pressure.proposed === POS) ? { existing: o.pressure.existing === POS ? POS : NEG, proposed: o.pressure.proposed === POS ? POS : NEG } : undefined; STATE.barnPressure = okSP(o.barnPressure) ? +o.barnPressure : undefined; STATE.types = o.types || STATE.types; STATE.instances = o.instances; STATE.activeType = o.activeType || STATE.types[0]; STATE.idx = o.idx || {}; STATE.types.forEach(t => { if (STATE.idx[t] == null) STATE.idx[t] = 0; }); return true; }
+    const snapshot = () => { const o = { v: 2, fanReductionPct: STATE.fanReductionPct, headLoss: STATE.headLoss, filterOversizingPct: STATE.filterOversizingPct, openingCoeff: STATE.openingCoeff, types: STATE.types, activeType: STATE.activeType, idx: STATE.idx, instances: STATE.instances }; if (STATE.kind === 'finishing') o.kind = 'finishing'; if (STATE.pressure) o.pressure = STATE.pressure; if (STATE.barnPressure != null) o.barnPressure = STATE.barnPressure; if (STATE.designDryF != null) o.designDryF = STATE.designDryF; if (STATE.designWetF != null) o.designWetF = STATE.designWetF; return o; };
+    function loadSnap(o) { if (!o || !o.instances) return false; STATE.fanReductionPct = o.fanReductionPct != null ? o.fanReductionPct : STATE.fanReductionPct; STATE.headLoss = o.headLoss != null ? o.headLoss : STATE.headLoss; STATE.filterOversizingPct = o.filterOversizingPct != null ? o.filterOversizingPct : D.farmWide.filterOversizingPct; STATE.openingCoeff = okOC(o.openingCoeff) ? +o.openingCoeff : undefined; STATE.kind = o.kind === 'finishing' ? 'finishing' : undefined; STATE.pressure = o.pressure && (o.pressure.existing === POS || o.pressure.proposed === POS) ? { existing: o.pressure.existing === POS ? POS : NEG, proposed: o.pressure.proposed === POS ? POS : NEG } : undefined; STATE.barnPressure = okSP(o.barnPressure) ? +o.barnPressure : undefined; STATE.designDryF = okTemp(o.designDryF) ? +o.designDryF : undefined; STATE.designWetF = okTemp(o.designWetF) ? +o.designWetF : undefined; STATE.types = o.types || STATE.types; STATE.instances = o.instances; STATE.activeType = o.activeType || STATE.types[0]; STATE.idx = o.idx || {}; STATE.types.forEach(t => { if (STATE.idx[t] == null) STATE.idx[t] = 0; }); return true; }
     function persist() {
       if (onChange) { try { onChange(clone(snapshot())); } catch (e) {} return; }   // a copy: the receiver keeps it and compares it with the next one, so it must not change when the editor does
       if (!manage) return;
@@ -6458,6 +6510,18 @@ const VENT = (function () {
       i.addEventListener('change', () => { if (!okSP(i.value)) { i.value = stored(); i.classList.remove('bad-in'); msg.textContent = ''; } });
       return { input: i, msg };
     }
+    // Design dry bulb / wet bulb of the SITE (deg F), for the cool cells' leaving air: the same in every barn of the site, and only 40 to 120 is accepted (anything else is flagged and not stored, as in the
+    // static pressure boxes). Left blank, the leaving air is simply not shown. `get` reads the stored value, `set` stores a typed one (undefined clears it).
+    function mkTempField(label, get, set, ref) {
+      const w = $('label', 'fld'); w.appendChild($('span', 'fl', label));
+      const stored = () => { const v = get(); return v != null ? v : ''; };
+      const i = $('input'); i.type = 'number'; i.step = '1'; i.min = String(TEMP_MIN); i.max = String(TEMP_MAX); i.value = stored(); i.title = 'Design weather for the whole site (the same in every barn), in °F: used only to estimate the air leaving the cool cells. ' + TEMP_MIN + ' to ' + TEMP_MAX + '; leave blank to skip.';
+      const msg = $('span', 'fld-err');
+      i.addEventListener('input', () => { if (i.value.trim() === '') { set(undefined); i.classList.remove('bad-in'); msg.textContent = ''; schedule(); } else if (okTemp(i.value)) { set(+i.value); i.classList.remove('bad-in'); msg.textContent = ''; schedule(); } else { i.classList.add('bad-in'); msg.textContent = 'Use ' + TEMP_MIN + ' to ' + TEMP_MAX + ' °F'; } });
+      i.addEventListener('change', () => { if (i.value.trim() !== '' && !okTemp(i.value)) { i.value = stored(); i.classList.remove('bad-in'); msg.textContent = ''; } });
+      const ig = $('div', 'ig'); ig.appendChild(i); ig.appendChild($('span', 'unit', '°F')); w.appendChild(ig); w.appendChild(msg); if (ref) ref(i); return w;
+    }
+    let dryInput = null, wetInput = null;
     if (engineering && !perBarn) {
       const fw = $('section', 'panel farmwide'); fw.appendChild($('h2', 'panel-h', 'Farm-Wide'));
       const fwg = $('div', 'building-grid');
@@ -6466,10 +6530,12 @@ const VENT = (function () {
       fwg.appendChild(mkNum('Head Loss', 'in/100ft', STATE.headLoss, v => STATE.headLoss = v, i => hlInput = i));
       fwg.appendChild(mkNum('Filter Oversizing', '%', STATE.filterOversizingPct, v => STATE.filterOversizingPct = v, i => foInput = i));
       fwg.appendChild(mkOCField(() => (STATE.openingCoeff != null ? STATE.openingCoeff : OC_DEFAULT), v => STATE.openingCoeff = v, i => ocInput = i));
+      fwg.appendChild(mkTempField('Design Dry Bulb', () => STATE.designDryF, v => STATE.designDryF = v, i => dryInput = i));
+      fwg.appendChild(mkTempField('Design Wet Bulb', () => STATE.designWetF, v => STATE.designWetF = v, i => wetInput = i));
       const ffw = $('div', 'fld fan-factor'); ffw.appendChild($('span', 'fl', 'Fan Factor')); ffv = $('div', 'ff-val'); ffw.appendChild(ffv); fwg.appendChild(ffw);
       fw.appendChild(fwg); root.appendChild(fw);
     }
-    function fwReflect() { if (frInput) frInput.value = STATE.fanReductionPct; if (hlInput) hlInput.value = STATE.headLoss; if (foInput) foInput.value = STATE.filterOversizingPct; if (ocInput) ocInput.value = STATE.openingCoeff != null ? STATE.openingCoeff : OC_DEFAULT; }
+    function fwReflect() { if (frInput) frInput.value = STATE.fanReductionPct; if (hlInput) hlInput.value = STATE.headLoss; if (foInput) foInput.value = STATE.filterOversizingPct; if (ocInput) ocInput.value = STATE.openingCoeff != null ? STATE.openingCoeff : OC_DEFAULT; if (dryInput) dryInput.value = STATE.designDryF != null ? STATE.designDryF : ''; if (wetInput) wetInput.value = STATE.designWetF != null ? STATE.designWetF : ''; }
     function setFF(v) { if (ffv) ffv.textContent = v; }
     // per-barn version of the Farm-Wide box: rebuilt with each barn, edits go on that barn only
     function buildFactorPanel(inst) {
@@ -6480,6 +6546,8 @@ const VENT = (function () {
       g.appendChild(mk('Head Loss', 'in/100ft', rawHL(inst), v => inst.headLoss = v));
       g.appendChild(mk('Filter Oversizing', '%', rawFO(inst), v => inst.filterOversizingPct = v));
       g.appendChild(mkOCField(() => rawOC(inst), v => inst.openingCoeff = v));
+      g.appendChild(mkTempField('Design Dry Bulb', () => STATE.designDryF, v => STATE.designDryF = v));   // the site's, not this barn's: it is the same in every barn
+      g.appendChild(mkTempField('Design Wet Bulb', () => STATE.designWetF, v => STATE.designWetF = v));
       if (scenarios.some(sc => pressureOf(STATE, sc) === POS)) {   // the pressure the barn is held above outside (Input Sheet B8, 0.07): it adds to what the supply fans work against
         const w = $('label', 'fld'); w.appendChild($('span', 'fl', 'Barn Pressure')); const si = mkSpInput(() => rawBP(inst), v => { inst.barnPressure = +v; }); si.input.title = 'Positive pressure in barn, in. w.c. (JEG Positive template: 0.07). It adds to the pressure the supply fans work against.'; const ig = $('div', 'ig'); ig.appendChild(si.input); ig.appendChild($('span', 'unit', 'in. w.c.')); w.appendChild(ig); w.appendChild(si.msg); g.appendChild(w);
       }
@@ -6583,7 +6651,7 @@ const VENT = (function () {
       buildBarn(); persist();
     }
     function importConfig(file) { const rd = new FileReader(); rd.onload = () => { try { const o = JSON.parse(rd.result); if (loadSnap(o)) { fwReflect(); renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); migratePhotos(); } else alert('That file is not a valid ventilation config.'); } catch (e) { alert('Could not read file: ' + e.message); } }; rd.readAsText(file); }
-    function resetConfig() { if (!confirm('Clear this project — remove all barns and start over? This cannot be undone.')) return; STATE.fanReductionPct = D.farmWide.fanReductionPct; STATE.headLoss = D.farmWide.headLoss; STATE.filterOversizingPct = D.farmWide.filterOversizingPct; STATE.openingCoeff = OC_DEFAULT; STATE.types = types.slice(); initInstances(true); fwReflect(); renderTypeTabs(); renderInstanceBar(); buildBarn(); }
+    function resetConfig() { if (!confirm('Clear this project — remove all barns and start over? This cannot be undone.')) return; STATE.fanReductionPct = D.farmWide.fanReductionPct; STATE.headLoss = D.farmWide.headLoss; STATE.filterOversizingPct = D.farmWide.filterOversizingPct; STATE.openingCoeff = OC_DEFAULT; STATE.designDryF = STATE.designWetF = undefined; STATE.types = types.slice(); initInstances(true); fwReflect(); renderTypeTabs(); renderInstanceBar(); buildBarn(); }
     function doRecommend() {
       const inst = getActive(); if (!inst) return;
       const grp = comboGroup(STATE, inst), sizeOf = comboOf(inst) && grp && grp.far ? grp.far : inst;   // a combined barn is sized from its farrowing rooms (every area is sized, whichever tab is showing)
@@ -6771,9 +6839,11 @@ const VENT = (function () {
             box.appendChild(inp); box.appendChild(clr); box.appendChild(menu); cell.appendChild(box);
             }
           } else if (f.sel) {
-            if (locked) { cell.appendChild($('span', 'ro-val', rowState[f.k] || '—')); } else {
-            const el = $('select'); el.dataset.field = f.k; populateSelect(el, SELS[f.sel](rowState), rowState[f.k]);
-            el.addEventListener('change', () => { rowState[f.k] = el.value; schedule(); });
+            if (locked) { cell.appendChild($('span', 'ro-val', rowState[f.k] || f.def || '—')); } else {
+            const el = $('select'); el.dataset.field = f.k;
+            if (f.def) { SELS[f.sel](rowState).forEach(it => { const o = $('option', null, it); o.value = it; el.appendChild(o); }); el.value = String(rowState[f.k] || f.def); }   // a box that always has a value (the pad thickness: 6 in. unless said otherwise)
+            else populateSelect(el, SELS[f.sel](rowState), rowState[f.k]);
+            el.addEventListener('change', () => { if (f.def && el.value === f.def) delete rowState[f.k]; else rowState[f.k] = el.value; schedule(); });   // the default is not stored: a barn left at 6 in. saves as it always did
             cell.appendChild(el);
             }
           } else {
@@ -6807,7 +6877,7 @@ const VENT = (function () {
         }
         ccell.appendChild(cw); tr.appendChild(ccell);
         cfg.outputs.forEach(o => { const cell = $('span', 'cell out-cell'); cell.dataset.label = o.label; const b = $('b', null, '—'); cell.appendChild(b); tr.appendChild(cell); outRefs[o.k] = b; outRefs['cell.' + o.k] = cell; });
-        if (ck === 'fan' || ck === 'inlet') {   // second line: rated CFM override (fans) + notes about the curve behind the numbers
+        if (ck === 'fan' || ck === 'inlet' || ck === 'coolCell') {   // second line: rated CFM override (fans) + notes about the curve behind the numbers (a cool cell: only the 8 in. estimate)
           const sub = $('div', 'eq-sub'), notes = $('span', 'eq-notes');
           if (ck === 'fan' && !locked) {
             const ov = $('span', 'eq-ov'); ov.appendChild($('span', null, 'Rated CFM override'));
@@ -6827,7 +6897,13 @@ const VENT = (function () {
       block.appendChild(table);
       const foot = $('div', 'cat-foot');
       if (ck === 'fan') { foot.appendChild(totalSlot(sec, 'fanMin', isFar ? 'Room Cap (Min)' : 'Total Cap (Min)', 'CFM')); foot.appendChild(totalSlot(sec, 'fanMax', isFar ? 'Room Cap (Max)' : 'Total Cap (Max)', 'CFM')); }
-      else if (ck === 'coolCell') { foot.appendChild(totalSlot(sec, 'coolCellArea', 'Total Area', 'SF')); foot.appendChild(totalSlot(sec, 'coolCell', 'Total Capacity', 'CFM')); }
+      else if (ck === 'coolCell') {
+        foot.appendChild(totalSlot(sec, 'coolCellArea', 'Total Area', 'SF')); foot.appendChild(totalSlot(sec, 'coolCell', 'Total Capacity', 'CFM'));
+        if (!shared) {   // how well the pads cool at the air speed they run at max vent (generic curve, information only) and, with the site's design temperatures, the air that leaves them
+          const e1 = totalSlot(sec, 'coolEff', 'Efficiency', '%'), e2 = totalSlot(sec, 'coolLeave', 'Leaving Air', '°F'), nt = $('div', 'cat-eff'); e1.hidden = e2.hidden = nt.hidden = true;
+          RES[sec + '.effslot'] = e1; RES[sec + '.leaveslot'] = e2; RES[sec + '.effnote'] = nt; foot.appendChild(e1); foot.appendChild(e2); foot.appendChild(nt);
+        }
+      }
       else foot.appendChild(totalSlot(sec, cfg.group, 'Total Capacity', 'CFM'));
       block.appendChild(foot);
       if (ck === 'coolCell' && !shared) { const fast = $('div', 'cat-fast'); fast.hidden = true; RES[sec + '.fast'] = fast; block.appendChild(fast); }   // "Too fast": filled in by the paint pass when the pads run faster than a pad should
@@ -6949,8 +7025,7 @@ const VENT = (function () {
     function paintRowNote(refs, rr, ck, state) {
       const sub = refs.__sub; if (!sub) return;
       if (ck === 'fan' && refs['cell.total']) refs['cell.total'].classList.toggle('nocount', rr.counted === false && rr.total > 0);   // the row's Total CFM is struck through: it is not in the max capacity
-      const has = !!(state && state.model); sub.style.display = has ? '' : 'none'; if (!has) return;
-      const tx = rowNotes(ck, rr);
+      const tx = rowNotes(ck, rr), has = !!(state && (ck === 'coolCell' ? state.name && tx.length : state.model)); sub.style.display = has ? '' : 'none'; if (!has) return;
       refs.__notes.innerHTML = ''; tx.forEach(([k, t]) => refs.__notes.appendChild($('span', 'eq-note ' + k, t)));
     }
 
@@ -6972,6 +7047,12 @@ const VENT = (function () {
         const T = res.totals;
         setRes(sec + '.tot.fanMin', fmt(T.fanMin)); setRes(sec + '.tot.fanMax', fmt(T.fanMax)); setRes(sec + '.tot.inlet', fmt(T.inlet)); setRes(sec + '.tot.inletFilter', fmt(T.inletFilter));
         setRes(sec + '.tot.coolCell', fmt(T.coolCell)); setRes(sec + '.tot.coolCellArea', fmt(T.coolCellArea)); setRes(sec + '.tot.filter', fmt(T.filter)); setRes(sec + '.tot.soffit', fmt(T.soffit)); setRes(sec + '.tot.shutter', fmt(T.shutter)); setRes(sec + '.tot.damper', fmt(T.damper));
+        { const ce = res.coolEff, e1 = RES[sec + '.effslot'], e2 = RES[sec + '.leaveslot'], nt = RES[sec + '.effnote'], both = ce && ce.dry != null && ce.wet != null;   // the pads' efficiency at the air speed they run at (information only) and the air that leaves them
+          if (e1) { e1.hidden = !ce; setRes(sec + '.tot.coolEff', ce ? fmt(ce.eff, 0) : '—'); }
+          if (e2) { e2.hidden = !(ce && ce.leaving != null); setRes(sec + '.tot.coolLeave', ce && ce.leaving != null ? fmt(ce.leaving, 1) : '—'); }
+          if (nt) { nt.hidden = !ce; nt.textContent = !ce ? '' : 'Efficiency at ' + fmt(ce.fpm, 0) + ' ft/min through the pads at max vent (' + (ce.thick === 'mixed' ? '6 and 8 in. pads' : ce.thick + ' in. pads') + '): ' + padEffLabel(ce.thick) + '; information only.'
+            + (ce.clamps || []).map(k => { const m = ce.thick === 'mixed' ? k.thick + ' in. ' : ''; return ' That air speed is outside the ' + m + 'curve (' + k.lo + ' to ' + k.hi + ' ft/min), so the ' + m + 'efficiency is held at its value at ' + (k.dir === 'low' ? k.lo : k.hi) + ' ft/min.'; }).join('')
+            + (ce.leaving != null ? ' Leaving air = dry bulb − efficiency × (dry bulb − wet bulb), at ' + fmt(ce.dry, 0) + ' °F dry and ' + fmt(ce.wet, 0) + ' °F wet.' : both ? ' The wet bulb is above the dry bulb, so no leaving air is shown.' : ' Enter the site’s design dry bulb and wet bulb (in the factor box above) to see the leaving air.'); } }
         setRes(sec + '.fanMax', fmt(T.fanMax)); setRes(sec + '.fanMin', fmt(T.fanMin)); if (isFar) setRes(sec + '.bldgMax', fmt(T.fanMax * rooms));
         setRes(sec + '.airExchSec', fmt(T.airExchSec, 1)); setRes(sec + '.airExchMin', fmt(T.airExchMin, 1)); setRes(sec + '.perHeadMax', fmt(T.perHeadMax, 1)); setRes(sec + '.perHeadMin', fmt(T.perHeadMin, 1));
         setRes(sec + '.airSpeedMax', fmt(T.airSpeedMax)); setRes(sec + '.spCalc', fmt(T.spCalc, 3)); { const sc = RES[sec + '.spCalc.sub']; if (sc) sc.textContent = 'fans rated at ' + tr3(T.spFan) + ' in. · min fans ' + tr3(T.spFanMin) + ' in.' + (limits.spCalc && res.ranges.spCalc ? ' · ' + res.ranges.spCalc.label + ' (' + limText(limits.spCalc) + ')' : ''); }
@@ -7032,7 +7113,7 @@ const VENT = (function () {
     return hits.find(c => c.where === 'team') || hits[0] || null;   // the team's copy matters most
   }
 
-  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, scheduleModel, exportScheduleXlsx, assess, padCells, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
+  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, scheduleModel, exportScheduleXlsx, assess, padCells, padEffAt, padVel, padLeaving, padThickOf, PAD_EFF, padEffRange, padEffLabel, okTemp, TEMP_MIN, TEMP_MAX, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
 })();
 
 const TEAM_CONFIG = {
