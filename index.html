@@ -208,6 +208,7 @@ em{font-style:italic;color:var(--muted)}
 .pickitem{padding:7px 10px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #eef2f5;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
 .pickitem:last-child{border-bottom:none}
+.pickitem .pickhint{color:var(--muted);font-size:11px}
 .pickitem:hover{background:#e8f6fd}
 .pickitem.pick-none{color:var(--muted);cursor:default;font-style:italic}
 .pickitem.pick-none:hover{background:transparent}
@@ -249,6 +250,10 @@ em{font-style:italic;color:var(--muted)}
 .cat-add[hidden]{display:none}
 .cat-fast{margin-top:8px;padding:8px 12px;background:#fbf3e3;border:1px solid #e0b36a;border-left:4px solid var(--warn);border-radius:8px;font-size:12.5px;line-height:1.45}
 .cat-fast[hidden]{display:none}
+.cat-jet{margin-top:8px;padding:8px 12px;background:var(--accent-50);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.45;color:var(--muted)}
+.cat-jet[hidden]{display:none}
+.cat-jet .cj-plan{color:var(--ink);font-weight:600;margin-bottom:3px}
+.cat-jet .cj-note{margin-top:3px;color:var(--warn);font-weight:600}
 .cf-head{font-weight:700;color:var(--warn)}
 .cf-why,.cf-fix{margin-top:3px;color:var(--ink)}
 .ca-label{font-size:10px;font-weight:700;color:var(--accent-700);text-transform:uppercase;letter-spacing:.4px}
@@ -480,6 +485,7 @@ table.ptab td.lcol,table.ptab th.lcol{width:30%;white-space:nowrap}
 .rwarn{color:var(--bad);font-weight:700}
 .rnone{color:var(--muted)}
 .pmissing{font-size:11px;color:#555;margin:-4px 0 9px;font-style:italic}
+.pjet{font-size:11px;color:#333;margin:0 0 9px;line-height:1.4}
 .rpt-foot{font-size:10.5px;color:#555;margin-top:14px;border-top:1px solid var(--line);padding-top:8px;line-height:1.5}
 .rpt-logo{height:46px;width:auto}
 .rpt-empty{color:var(--muted);font-size:14px;padding:20px 0}
@@ -2728,7 +2734,9 @@ const VENT_DATA = {
         "points": [[0.1,1817],[0.125,2089]],
         "verified": true,
         "source": "Double L C2200 product page, BESS 08146",
-        "url": "https://www.doublel.com/product/c2200-4-way-attic-inlet/"
+        "url": "https://www.doublel.com/product/c2200-4-way-attic-inlet/",
+        "ways": 4,
+        "waysSource": "Double L product page title \"C2200 4-Way Attic Inlet\" (four louvers)"
       },
       {
         "m": "21.5\"x18.5\" JD1501 Gravity",
@@ -2737,7 +2745,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,1143]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Double L Hog Gazette 2023, ceiling inlets pp. 20-23: listed under \"2-WAY INSULATED CEILING INLETS\" (JD1501)"
       },
       {
         "m": "21.5\"x18.5\" JD1501 Actuated",
@@ -2746,7 +2756,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,1143]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Double L Hog Gazette 2023, ceiling inlets pp. 20-23: listed under \"2-WAY INSULATED CEILING INLETS\" (JD1501)"
       },
       {
         "m": "29\"x24.75\" DL3127",
@@ -2756,7 +2768,9 @@ const VENT_DATA = {
         "points": [[0.1,3107]],
         "verified": true,
         "source": "Double L DL3127 product page, BESS 16694",
-        "url": "https://www.doublel.com/product/dl3127-insulated-2-way-inlet/"
+        "url": "https://www.doublel.com/product/dl3127-insulated-2-way-inlet/",
+        "ways": 2,
+        "waysSource": "Double L product page title \"DL3127 Insulated 2-Way Inlet\"; patent US 11,131,478: \"double baffle ceiling inlet\" (two blades)"
       },
       {
         "m": "44\"x24.75\" DL4727",
@@ -2766,7 +2780,9 @@ const VENT_DATA = {
         "points": [[0.1,4628]],
         "verified": true,
         "source": "Double L product page, BESS 19572",
-        "url": "https://www.doublel.com/product/dl3127-insulated-2-way-inlet/"
+        "url": "https://www.doublel.com/product/dl3127-insulated-2-way-inlet/",
+        "ways": 2,
+        "waysSource": "Double L product page (same page as the DL3127, \"2-Way\"); patent US 11,131,478: \"double baffle ceiling inlet\" (two blades)"
       },
       {
         "m": "34\"x18.5\" RD2400",
@@ -2775,7 +2791,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,2400]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Double L product page title \"RD2400 Raydot Replacement 2-Way Insulated Air Inlet\" (search listing; not re-read in full)"
       },
       {
         "m": "23\"x14\" RD1200",
@@ -2784,7 +2802,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,1359]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Listed with the RD2400 on Hog Gazette 2023 p. 22 (Raydot replacement inlets, same two-lid design); not stated separately for the RD1200"
       },
       {
         "m": "27.5\"x27.5\" JD2900",
@@ -2793,7 +2813,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,2789]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Double L Hog Gazette 2023, ceiling inlets pp. 20-23: listed under \"2-WAY INSULATED CEILING INLETS\" (JD2900)"
       },
       {
         "m": "29\"x24.5\" JD2600 Gravity",
@@ -2802,7 +2824,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,2391]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Double L Hog Gazette 2023, ceiling inlets pp. 20-23: listed under \"2-WAY INSULATED CEILING INLETS\" (JD2600)"
       },
       {
         "m": "29\"x24.5\" JD2600 Actuated",
@@ -2811,7 +2835,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,2789]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Double L Hog Gazette 2023, ceiling inlets pp. 20-23: listed under \"2-WAY INSULATED CEILING INLETS\" (JD2600)"
       },
       {
         "m": "29\"x24.5\" JFD2600",
@@ -2820,7 +2846,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,2688]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "Foam-insulated version of the JD2600 (\"JFD2600 Foam Insulated Also Available\", Hog Gazette 2023 p. 20), which is listed as 2-way"
       }
     ],
     "PigTek": [
@@ -2832,7 +2860,9 @@ const VENT_DATA = {
         "points": [[0.1,4750]],
         "verified": true,
         "source": "PigTek air inlets fact sheet PT-2593",
-        "url": "https://www.pigtek.net/wp-content/uploads/2023/05/air-inlets-fact-sheet-pt-2593-202205-em.pdf"
+        "url": "https://www.pigtek.net/wp-content/uploads/2023/05/air-inlets-fact-sheet-pt-2593-202205-em.pdf",
+        "ways": 2,
+        "waysSource": "Same CFM and rough opening as the Double L DL4727 (4,750; 44 x 24.75 in.); PigTek fact sheet PT-2593B: \"curved blade directs air along ceiling\". Inferred from the match, not stated as 2-way"
       },
       {
         "m": "29\"x24.75\" Actuated",
@@ -2842,7 +2872,9 @@ const VENT_DATA = {
         "points": [[0.1,3107]],
         "verified": true,
         "source": "PigTek air inlets fact sheet PT-2593",
-        "url": "https://www.pigtek.net/wp-content/uploads/2023/05/air-inlets-fact-sheet-pt-2593-202205-em.pdf"
+        "url": "https://www.pigtek.net/wp-content/uploads/2023/05/air-inlets-fact-sheet-pt-2593-202205-em.pdf",
+        "ways": 2,
+        "waysSource": "Same CFM and rough opening as the Double L DL3127 (3,107; 29 x 24.75 in.); PigTek fact sheet PT-2593B: \"curved blade directs air along ceiling\". Inferred from the match, not stated as 2-way"
       },
       {
         "m": "28\"x28\" Insulated",
@@ -2851,7 +2883,9 @@ const VENT_DATA = {
         "c": 0.00001,
         "points": [[0.1,3522]],
         "verified": false,
-        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm."
+        "source": "No published table found. Rated point = the app's existing curve at 0.10 in.; every verified inlet's old curve matched its published 0.10 rating exactly, so this is likely the catalog rating, but confirm.",
+        "ways": 2,
+        "waysSource": "PigTek fact sheet PT-2593B curved attic air inlet (28 x 28 in.): \"each blade has two shut-offs\" (a two-blade inlet)"
       },
       {
         "m": "29\"x24.5\" Insulated",
@@ -2862,7 +2896,9 @@ const VENT_DATA = {
         "verified": true,
         "source": "PigTek air inlets fact sheet PT-2593 (Insulated Attic Air Inlet, approx. 2,400 @ 0.125)",
         "url": "https://www.pigtek.net/wp-content/uploads/2023/05/air-inlets-fact-sheet-pt-2593-202205-em.pdf",
-        "note": "Mapping of this catalog entry to the sheet's 'Insulated Attic Air Inlet' is an assumption; confirm the model."
+        "note": "Mapping of this catalog entry to the sheet's 'Insulated Attic Air Inlet' is an assumption; confirm the model.",
+        "ways": 2,
+        "waysSource": "PigTek fact sheet PT-2593B, insulated attic air inlets: \"each blade has two shut-offs\" (a two-blade inlet; \"curved blade directs attic air along ceiling\")"
       }
     ],
     "AP": [
@@ -2874,7 +2910,9 @@ const VENT_DATA = {
         "points": [[0.1,4000]],
         "verified": true,
         "source": "AP inlets page, rated airflow at 0.10 SP, full positioning",
-        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html"
+        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html",
+        "ways": 2,
+        "waysSource": "AP inlets page: \"2500 to 4000 CFM bi-directional or 2500 CFM uni-directional\"; the \"-2-\" models are the bi-directional ones"
       },
       {
         "m": "ACI-2-1500",
@@ -2884,7 +2922,9 @@ const VENT_DATA = {
         "points": [[0.1,2000]],
         "verified": true,
         "source": "AP inlets page, rated airflow at 0.10 SP, full positioning",
-        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html"
+        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html",
+        "ways": 2,
+        "waysSource": "AP inlets page: bi-directional (\"-2-\" model); same family as the ACI-2-1228 / 2-2828 of brochure AP-83"
       },
       {
         "m": "ACI-4000P2",
@@ -2894,7 +2934,9 @@ const VENT_DATA = {
         "points": [[0.1,4100]],
         "verified": true,
         "source": "AP inlets page, rated airflow at 0.10 SP, full positioning",
-        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html"
+        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html",
+        "ways": 2,
+        "waysSource": "AP inlets page: bi-directional (\"P2\" = plastic, 2-way; retailer listings call it a \"2-Way Actuated\" inlet)"
       },
       {
         "m": "ACI-2500P2",
@@ -2904,7 +2946,9 @@ const VENT_DATA = {
         "points": [[0.1,2200]],
         "verified": true,
         "source": "AP inlets page, rated airflow at 0.10 SP, full positioning",
-        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html"
+        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html",
+        "ways": 2,
+        "waysSource": "AP inlets page: bi-directional (\"P2\" = plastic, 2-way; retailer listing \"Actuated 2-Way Plastic Ceiling Inlet - 2,500 CFM\")"
       },
       {
         "m": "ACI-2-3000",
@@ -2914,7 +2958,9 @@ const VENT_DATA = {
         "points": [[0.1,3100]],
         "verified": true,
         "source": "AP inlets page, rated airflow at 0.10 SP, full positioning",
-        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html"
+        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html",
+        "ways": 2,
+        "waysSource": "AP inlets page: bi-directional (\"-2-\" model)"
       },
       {
         "m": "ACI-1-2500",
@@ -2924,7 +2970,9 @@ const VENT_DATA = {
         "points": [[0.1,2500]],
         "verified": true,
         "source": "AP inlets page, rated airflow at 0.10 SP, full positioning",
-        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html"
+        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html",
+        "ways": 1,
+        "waysSource": "AP inlets page: \"2500 CFM uni-directional\" (the only uni-directional model; the \"-1-\" model)"
       },
       {
         "m": "ACI-2700P",
@@ -2934,12 +2982,14 @@ const VENT_DATA = {
         "points": [[0.1,2400]],
         "verified": true,
         "source": "AP inlets page, rated airflow at 0.10 SP, full positioning",
-        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html"
+        "url": "https://www.automatedproduction.com/en_US/ap-products/climate-control/ventilation/inlets.html",
+        "ways": 2,
+        "waysSource": "AP brochure AP-59: \"Bi-flow ceiling inlets come in two sizes; 1000 CFM and 2700 CFM\""
       }
     ],
     "Munters": [
       {
-        "m": "B128SP",
+        "m": "BI28SP",
         "a": -20576.49667,
         "b": 23110.86,
         "c": -0.332594,
@@ -2947,27 +2997,33 @@ const VENT_DATA = {
         "verified": true,
         "source": "Munters BI series brochure (BI28SP/SPM)",
         "url": "https://pdf.directindustry.com/pdf/munters/bi-series/22065-546291.html",
-        "note": "Self-opening (static pressure) inlet: opening grows with pressure, so the square-root rule understates it outside the table. Use table points; do not extrapolate above 0.15."
+        "note": "Self-opening (static pressure) inlet: opening grows with pressure, so the square-root rule understates it outside the table. Use table points; do not extrapolate above 0.15.",
+        "ways": 2,
+        "waysSource": "Munters BI28 product sheet BI28SP-PS-EN_202601: \"BI Series Bi-flow Inlet\""
       },
       {
-        "m": "B128M",
+        "m": "BI28M",
         "a": -99423.50333,
         "b": 36889.14,
         "c": 0.33259,
         "points": [[0.1,2700],[0.125,3050],[0.15,3300]],
         "verified": true,
         "source": "Munters BI series brochure (BI28M)",
-        "url": "https://pdf.directindustry.com/pdf/munters/bi-series/22065-546291.html"
+        "url": "https://pdf.directindustry.com/pdf/munters/bi-series/22065-546291.html",
+        "ways": 2,
+        "waysSource": "Munters BI28 product sheet BI28SP-PS-EN_202601: \"BI Series Bi-flow Inlet\""
       },
       {
-        "m": "B148M",
+        "m": "BI48M",
         "a": -174700.6652,
         "b": 66577.05,
         "c": 4.018847,
         "points": [[0.1,4900],[0.125,5500],[0.15,6100]],
         "verified": true,
         "source": "Munters BI series brochure (BI48M)",
-        "url": "https://pdf.directindustry.com/pdf/munters/bi-series/22065-546291.html"
+        "url": "https://pdf.directindustry.com/pdf/munters/bi-series/22065-546291.html",
+        "ways": 2,
+        "waysSource": "Munters BI series (\"Bi-flow\" inlet, BI48 size); no BI48 sheet is published on the Munters page, so this is the series name only"
       }
     ]
   },
@@ -4649,6 +4705,51 @@ const VENT = (function () {
   const ridgeOf = b => { const side = num(b && b.height), ridge = num(b && b.ridge); return isGable(b) && side > 0 && ridge > side ? ridge : null; };   // the ridge height that counts, or null (a flat ceiling)
   const airHeight = b => { const side = num(b && b.height), r = ridgeOf(b); return r == null ? side : side + (r - side) / 2; };   // the height the air volume and the air speed use
   const dimsText = (l, w, h, ridge) => fmt(l, 1) + " × " + fmt(w, 1) + " × " + (ridge == null ? fmt(h, 1) + " ft" : fmt(h, 1) + " ft sidewall, " + fmt(ridge, 1) + " ft ridge (gable ceiling, " + fmt(h + (ridge - h) / 2, 1) + " ft average)");
+  /* ---- ceiling inlets: how many rows, and how far apart, from the throw and the spread of the jet ----
+     Each barn has an Inlet Throw (ft), a Jet Spread (degrees each side of the jet's centerline) and "Inlets throw: from the inlet model / both sides / one side" (building.inletThrow, inletSpread, inletSides; blank = the defaults below;
+     from the inlet model = every catalog inlet carries `ways`, see inletSides).
+     ACROSS the barn: a two-sided inlet (the DoubleL RD2400 and the AP ACI-2 are both "2-way") throws its throw distance to each side, so a row serves a strip twice the throw wide: rows are at most 2 x throw apart
+     (one-way inlets: the throw), and never more than 30 ft apart (Iowa State PM1780: 25 to 30 ft in the throw direction). Rows = the width over that, rounded up, spread evenly; the first and last row are half a
+     row spacing from the sidewalls. ALONG the barn: the count comes from the air (Recommend sizing) and is never fewer than one every 25 ft (AP: 20 to 25 ft). The jets are information: a jet that spreads at the
+     spread angle each side is 2 x reach x tan(spread) wide at the distance it runs before it meets the next row's air (reach = half the row spacing, or the whole spacing for a one-way inlet), and neighboring jets
+     join this far out: spacing along / (2 x tan(spread)). Measured from the center of the inlet, so the inlet's own width (about 3 ft) is not counted and the jet reads a little narrow. No inlet maker publishes
+     a throw and the published spacing rules do not agree with a point-source jet (JEG's own barns run 20 to 28 ft apart along the row), so none of this makes a pass or a fail. */
+  const JET = { throwFt: 15, spreadDeg: 12.5, throwMin: 3, throwMax: 100, spreadMin: 5, spreadMax: 30, rowMaxFt: 30, alongMaxFt: 25 };
+  const okJet = (v, lo, hi) => (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) && isFinite(+v) && +v >= lo && +v <= hi;
+  const inletSettings = b => ({ throwFt: okJet(b && b.inletThrow, JET.throwMin, JET.throwMax) ? +b.inletThrow : JET.throwFt, spreadDeg: okJet(b && b.inletSpread, JET.spreadMin, JET.spreadMax) ? +b.inletSpread : JET.spreadDeg, sides: b && b.inletSides === "one" ? "one" : "both" });
+  /* Every catalog inlet has `ways` (1 one-way, 2 two-way, 4 four-way: the directions it throws; no tag means two-way; data/inlet-tables.json). "Inlets Throw: From the inlet model" (the default: no inletSides is
+     saved) takes the sides from the inlets the barn side really has: ONE side as soon as any recorded inlet (with a quantity) is one-way (the AP ACI-1-2500), else both sides. "Both sides" or "One side"
+     (saved as inletSides) overrides it. A four-way inlet (the DoubleL C2200) also throws along the row; it spaces the rows like a two-way one and the page says so. */
+  const WAYS_WORD = { 1: 'one-way', 2: 'two-way', 4: 'four-way' };
+  const inletWays = (mfg, model) => { const x = byName(D.inlets, mfg, model); return x && (x.ways === 1 || x.ways === 4) ? x.ways : 2; };
+  const shortModel = m => String(m).replace(/^[\d.]+"\s*x\s*[\d.]+"\s*/, "");   // 29"x24.75" DL3127 -> DL3127
+  function inletSides(b, rows) {   // { sides: 'one' | 'both', auto: true when it came from the inlet models, oneWay: [models], fourWay: [models] }
+    const one = [], four = [];
+    (rows || []).forEach(r => { if (!r || !r.model || (r.qty != null && !(num(r.qty) > 0))) return; const w = inletWays(r.mfg, r.model), nm = shortModel(r.model); if (w === 1 && one.indexOf(nm) < 0) one.push(nm); if (w === 4 && four.indexOf(nm) < 0) four.push(nm); });
+    const e = b && b.inletSides;
+    return e === "one" || e === "both" ? { sides: e, auto: false, oneWay: one, fourWay: four } : { sides: one.length ? "one" : "both", auto: true, oneWay: one, fourWay: four };
+  }
+  function inletLayout(b, qty, rows) {   // null when the barn has no width; the rows only need the width, the spacing along the row needs the length and the inlet count; `rows` (the barn side's inlet rows) says which way the inlets throw
+    const L = num(b && b.length), W = num(b && b.width), n = num(qty); if (!(W > 0)) return null;
+    const st = inletSettings(b), sd = inletSides(b, rows); st.sides = sd.sides; const both = st.sides === "both", pitchMax = Math.min(JET.rowMaxFt, both ? 2 * st.throwFt : st.throwFt);
+    const rows2 = Math.max(1, Math.ceil(W / pitchMax - 1e-9)), pitch = W / rows2, reach = both ? pitch / 2 : pitch, tanS = Math.tan(st.spreadDeg * Math.PI / 180), jetW = 2 * reach * tanS;
+    const lay = { rows: rows2, pitch, pitchMax, reach, jetW, throwFt: st.throwFt, spreadDeg: st.spreadDeg, sides: st.sides, autoSides: sd.auto, oneWay: sd.oneWay, fourWay: sd.fourWay, wallFt: both ? pitch / 2 : null, qty: n > 0 ? n : 0, perRow: null, along: null, cover: null, meetFt: null, alongOver: false };
+    if (n > 0 && L > 0) { lay.perRow = Math.max(1, Math.ceil(n / rows2 - 1e-9)); lay.along = L / lay.perRow; lay.cover = Math.min(1, jetW / lay.along); lay.meetFt = lay.along / (2 * tanS); lay.alongOver = lay.along > JET.alongMaxFt + 1e-9; }
+    return lay;
+  }
+  const inletCount = rows => (rows || []).filter(r => r && r.model).reduce((a, r) => a + num(r.qty), 0);
+  const layoutClause = lay => lay.rows + " row" + (lay.rows > 1 ? "s" : "") + (lay.perRow ? " of ~" + lay.perRow : "") + ", about " + fmt(lay.pitch, 1) + " ft apart across the barn" + (lay.along && lay.perRow > 1 ? ", one every ~" + fmt(lay.along, 1) + " ft along each row" : "");
+  const oneWayNote = lay => lay.autoSides && lay.oneWay.length ? " (" + lay.oneWay.join(", ") + (lay.oneWay.length > 1 ? " are one-way inlets" : " is a one-way inlet") + ")" : "";   // only when the inlet model, not the box, made it one-way
+  const fourWayNote = lay => lay.fourWay.length ? lay.fourWay.join(", ") + (lay.fourWay.length > 1 ? " are four-way inlets" : " is a four-way inlet") + " and also throw" + (lay.fourWay.length > 1 ? "" : "s") + " along the row. " : "";
+  const layoutWhy = lay => "rows from a " + fmt(lay.throwFt, 1) + " ft throw " + (lay.sides === "both" ? "to each side" : "one way" + oneWayNote(lay)) + ", no more than " + fmt(lay.pitchMax, 1) + " ft apart; ";
+  function layoutText(lay) {   // the lines shown under the inlet table and in the report: the layout, the jets, and (only when the inlets are further apart than published) a note
+    if (!lay || !lay.perRow) return null;
+    const both = lay.sides === "both", out = {};
+    out.plan = "Layout (estimate): " + lay.rows + " row" + (lay.rows > 1 ? "s" : "") + " of about " + lay.perRow + " inlets, about " + fmt(lay.pitch, 1) + " ft apart across the barn" + (both ? " (the first and last row " + fmt(lay.wallFt, 1) + " ft from the sidewalls)" : "") + ", one every " + fmt(lay.along, 1) + " ft along each row.";
+    out.jets = "Each inlet throws " + fmt(lay.throwFt, 1) + " ft " + (both ? "to each side" : "one way" + oneWayNote(lay)) + ". " + fourWayNote(lay) + "A jet that spreads " + fmt(lay.spreadDeg, 1) + "° each side of its centerline is " + fmt(lay.jetW, 1) + " ft wide " + fmt(lay.reach, 1) + " ft out, where it meets the next row’s air: " + Math.round(lay.cover * 100) + "% of the " + fmt(lay.along, 1) + " ft between inlets. Neighboring jets would join about " + fmt(lay.meetFt, 0) + " ft out. Information only: the throw sets the rows, the air sets the count along the row, and JEG’s own barns run 20 to 28 ft between inlets (published: no more than 25 to 30 ft across and 20 to 25 ft along; PM1780, AP).";
+    out.note = lay.alongOver ? "The inlets are about " + fmt(lay.along, 1) + " ft apart along the row, past the " + JET.alongMaxFt + " ft published (AP: 20 to 25 ft)." : null;
+    return out;
+  }
   // The filter bank is bought in frame units 3 filters high: 3H x 2W (6 filters) or 3H x 1W (3 filters). The "To add" filter bank options count those units.
   const FILTER_UNIT_HIGH = 3, FILTER_UNIT_WIDE = [2, 1];
   /* ---- pressure type of the air path (per scenario) and kind of site ----
@@ -4805,7 +4906,7 @@ const VENT = (function () {
       if (!(x.points && x.points.length)) { const q = quad(x, 0.10); x.points = q > 0 ? [[0.10, q]] : null; x.verified = false; }
       else if (x.verified == null) x.verified = true;
       x.derived = !x.verified;      // an unverified entry's single point is the catalog rating, not published data
-      x.selfOpening = /B128SP/i.test(x.m);
+      x.selfOpening = /BI28SP/i.test(x.m);
     });
   })();
 
@@ -4845,9 +4946,9 @@ const VENT = (function () {
   const HIDDEN_FAN = /(^|[^0-9.])50\s*Hz/i, hiddenFan = (mfg, series, model) => HIDDEN_FAN.test(model) && !(mfg === 'ValCo' && series === 'Vfan');
   function pickList(cat) {
     const out = [];
-    const push = (label, search, set) => out.push({ label, search: search.toLowerCase(), set });
+    const push = (label, search, set, hint) => out.push({ label, search: search.toLowerCase(), set, hint: hint || '' });
     if (cat === 'fan') { for (const m in D.fans) for (const s in D.fans[m]) D.fans[m][s].forEach(x => { if (hiddenFan(m, s, x.m)) return; push(m + ' · ' + s + ' · ' + x.m, m + ' ' + s + ' ' + x.m, { mfg: m, series: s, model: x.m }); }); }
-    else if (cat === 'inlet') { for (const m in D.inlets) D.inlets[m].forEach(x => push(m + ' · ' + x.m, m + ' ' + x.m, { mfg: m, model: x.m })); }
+    else if (cat === 'inlet') { for (const m in D.inlets) D.inlets[m].forEach(x => { const w = WAYS_WORD[inletWays(m, x.m)]; push(m + ' · ' + x.m, m + ' ' + x.m + ' ' + w, { mfg: m, model: x.m }, w); }); }   // the way tag (one-way / two-way / four-way) shows next to each inlet
     else if (cat === 'inletFilter') { for (const m in D.inletFilters) D.inletFilters[m].forEach(x => push(m + ' · ' + x.m, m + ' ' + x.m, { mfg: m, type: x.m })); }
     else if (cat === 'coolCell') { for (const m in D.coolCells) D.coolCells[m].forEach(x => push(m + ' · ' + x.m, m + ' ' + x.m, { mfg: m, name: x.m })); }
     else if (cat === 'filter') { for (const m in D.filters) D.filters[m].forEach(x => push(m + ' · ' + x.m, m + ' ' + x.m, { mfg: m, type: x.m })); }
@@ -5191,8 +5292,6 @@ const VENT = (function () {
      Returns notes [{w: isWarning, s: text}] — what it assumed, and anything it could not make fit. */
   const REC = {
     inletShare: 0.22,          // ceiling inlets as a share of max fan capacity — CF's real designs run 20–25% (published examples vary 15–90%)
-    inletRowWidthFt: 30,       // one row of ceiling inlets per this much building width (PM1780: ≤25–30 ft apart in the throw direction)
-    inletSpacingFt: 25,        // ceiling inlets no more than this far apart along a row (AP: 20–25 ft)
     soffitNetCfmPerSqFt: 400,  // net attic opening: 1 sq ft per 400 CFM of ceiling-inlet flow = 2× the inlet opening at 800 fpm (PM1780, PIC, UMN)
     soffitMaxWidthIn: 12,      // widen the slot up to this before running out of eave (CF's real designs: 7 in.)
     padFaceFpm: 260,           // pad design velocity at max flow: published 250–350 fpm for 6 in. pads (OMAFRA, UGA; PIC allows 400); JEG's C23 and M1 plans run ≈230, CF's workbook Gestation ≈280
@@ -5423,14 +5522,15 @@ const VENT = (function () {
     // --- ceiling inlets: min / mild-weather stages only (~22% of max fan capacity), never less than 1.1× the min-stage flow,
     //     and never fewer than the spacing rule needs (rows × one every ≤25 ft) ---
     const inletTarget = POSM ? fanMax : Math.max(fanMin * 1.1, fanMax * REC.inletShare);   // positive: ALL the max-vent flow (no oversizing); negative: the min / mild stages
-    const inletRowsN = Math.max(1, Math.ceil(W / REC.inletRowWidthFt)), inletPerRowMin = Math.max(1, Math.ceil(L / REC.inletSpacingFt));
-    let inletRows = [], inletCap = 0, inletQty = 0, inletName = '';
-    if (held.inlet) { inletRows = clone(pr.inlet); inletCap = heldTotal('inlet'); inletQty = sumNum(inletRows, 'qty'); inletName = ((inletRows.find(r => r && r.model) || {}).model) || ''; }   // locked: kept as typed
+    const inletPerRowMin = Math.max(1, Math.ceil(L / JET.alongMaxFt)), rowsFor = rws => { const j = inletLayout(inst.building, 0, rws); return j ? j.rows : 1; };   // rows: the throw (30 ft apart at the default 15 ft throw to each side, as before), one throw apart for a one-way inlet model
+    let inletRows = [], inletCap = 0, inletQty = 0, inletName = '', inletRowsN = 1;
+    if (held.inlet) { inletRows = clone(pr.inlet); inletCap = heldTotal('inlet'); inletQty = sumNum(inletRows, 'qty'); inletName = ((inletRows.find(r => r && r.model) || {}).model) || ''; }   // locked: kept as typed (no layout is planned for it)
     else { let s = pickRow('inlet', 'model'); s = s ? { mfg: s.mfg, model: s.model } : null;
       if (!s) { const std = (D.inlets.DoubleL || []).find(x => /RD2400/.test(x.m)), alt = (D.inlets.AP || []).find(x => x.m === 'ACI-2-1500');   // DoubleL 34"x18.5" RD2400 is the inlet on JEG's C23, C43 and C70 designs; no published table is loaded for it, so it is a catalog rating of 2,400 CFM at 0.10 in. (about 1,700 at 0.05 in., square root rule), marked unverified
         if (std) s = { mfg: 'DoubleL', model: std.m };
         else if (alt) s = { mfg: 'AP', model: alt.m };
         else { const all = []; for (const m in D.inlets) D.inlets[m].forEach(x => all.push({ mfg: m, model: x.m, cap: inletCfm(x, sp.inlet).cfm || 0 })); all.sort(byCapAsc); s = all[Math.floor(all.length / 2)] || null; } }
+      inletRowsN = rowsFor(s ? [s] : []);
       if (s && inletTarget > 0) { const c = cat.inlet.coeff(s.mfg, s.model); const per = c ? (inletCfm(c, sp.inlet).cfm || 0) : 0; if (per > 0) { inletQty = Math.max(1, Math.ceil(inletTarget / per), inletRowsN * inletPerRowMin); inletRows = [{ mfg: s.mfg, model: s.model, qty: String(inletQty) }]; inletCap = per * inletQty; inletName = s.model; } } }
 
     // --- area-based filters: inlet filters cover the inlet capacity; the filter bank covers max fan capacity (+5%) ---
@@ -5551,10 +5651,10 @@ const VENT = (function () {
     if (cbOthers && (cbOthers.areas || []).length) info('Combined barn: the ' + (POSM ? 'cool cells and filter bank' : 'cool cells, filter bank and soffit') + ' are shared by ' + comboNames(['far'].concat(cbOthers.areas)) + ', so they are sized to the air of ' + comboAllOf(['far'].concat(cbOthers.areas)) + ' added up: ' + fmt(shareMax) + ' CFM at max ventilation (the farrowing rooms ' + fmt(T.fanMax * R) + ' + ' + (cbOthers.areas.length > 1 ? 'the other two areas ' : comboNames(cbOthers.areas) + ' ') + fmt(cbOthers.fanMax) + ')' + (POSM ? '' : ' and ' + fmt(T.fanMin * R + cbOthers.fanMin) + ' CFM at min ventilation') + '.');
     else if (cbShared) info('Combined barn: the ' + (POSM ? 'cool cells and filter bank' : 'cool cells, filter bank and soffit') + ' are the farrowing rooms’ (entered once, on the Farrowing rooms tab), so the fans here are rated at the pressure that shared air path adds up to. This room sizes its own fans, inlets' + (POSM ? '' : ', inlet filters') + ' and shutters.');
     info('Equipment: ' + (mine.length || pickRow('inlet', 'model') || pickRow('coolCell', 'name') ? 'what you picked on the Proposed side is kept; the rest is' : 'everything is') + ' JEG’s standard — Munters Vortex (' + (isFar ? 'rooms may also use PigTek Hero HO' : '24″ min-stage, 36–55″ tunnel') + '), DoubleL RD2400 ceiling inlets, Munters Aerotech CT pads, VariCel VXL MERV-15 filters' + (POSM ? '' : ', bird-screen soffit') + '. Installed models are not carried over; pick a model on the Proposed side and re-run to use something else.');
-    const inPer = Math.ceil(inletQty / inletRowsN);
+    const inPer = Math.ceil(inletQty / inletRowsN), jetLay = inletLayout(inst.building, inletQty, inletRows), layClause = jetLay ? layoutClause(jetLay) : inletRowsN + ' row' + (inletRowsN > 1 ? 's' : '') + ' of ~' + inPer, layWhy = jetLay ? layoutWhy(jetLay) : '';
     if (held.inlet) info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' as typed (locked) = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity).');
-    else if (POSM) info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity' + (inv > 0 ? ', ' + Math.round(inletCap / inv) + ' CFM/pig' : '') + '). In a positive barn they carry all of the supply air, so they are sized to the max-vent flow. Layout: ' + inletRowsN + ' row' + (inletRowsN > 1 ? 's' : '') + ' of ~' + Math.ceil(inletQty / inletRowsN) + ' (published spacing: no more than ~25–30 ft apart across the barn, 20–25 ft apart along it).');
-    else info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity' + (inv > 0 ? ', ' + Math.round(inletCap / inv) + ' CFM/pig' : '') + '). They carry the min / mild-weather stages — CF’s real designs run 20–25%' + (!isFar ? ' (67 CFM/pig in the Gestation example; PIC’s wean-to-finish target is 35–50)' : '') + '; the cool cells and filter bank carry max ventilation. Layout: ' + inletRowsN + ' row' + (inletRowsN > 1 ? 's' : '') + ' of ~' + inPer + (L > 0 && inPer > 1 ? ', one every ~' + Math.round(L / inPer) + ' ft' : '') + ' (published spacing: no more than ~25–30 ft apart across the barn, 20–25 ft apart along it).');
+    else if (POSM) info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity' + (inv > 0 ? ', ' + Math.round(inletCap / inv) + ' CFM/pig' : '') + '). In a positive barn they carry all of the supply air, so they are sized to the max-vent flow. Layout: ' + layClause + ' (' + layWhy + 'published spacing: no more than ~25–30 ft apart across the barn, 20–25 ft apart along it).');
+    else info('Ceiling inlets: ' + inletQty + '× ' + inletName + ' = ' + fmt(inletCap) + ' CFM (' + Math.round(inletCap / fanMax * 100) + '% of max fan capacity' + (inv > 0 ? ', ' + Math.round(inletCap / inv) + ' CFM/pig' : '') + '). They carry the min / mild-weather stages — CF’s real designs run 20–25%' + (!isFar ? ' (67 CFM/pig in the Gestation example; PIC’s wean-to-finish target is 35–50)' : '') + '; the cool cells and filter bank carry max ventilation. Layout: ' + layClause + ' (' + layWhy + 'published spacing: no more than ~25–30 ft apart across the barn, 20–25 ft apart along it).');
     if (soffitInfo) {
       const eaveTxt = 'both eaves' + (soffitInfo.clear ? ', less ' + Math.round(soffitInfo.clear) + ' ft for the fans wrapped onto the sidewall' : '');
       if (soffitInfo.capped) warn('Soffit: it needs about ' + soffitInfo.need + ' ft of ' + soffitInfo.widthIn + '" slot but the eave only allows about ' + Math.round(soffitInfo.maxLen) + ' ft (' + eaveTxt + '). Capped at ' + soffitInfo.len + ' ft — add gable or ridge openings, or reduce the inlet capacity.');
@@ -5649,6 +5749,12 @@ const VENT = (function () {
      renderReport(container, config, meta) with meta.style === 'summary' draws this (a one-page summary of every barn, then one page per barn with goal bars and part-size bars, then the signature block); meta.style === 'full' is the same followed by the old tables as "Technical details"; no style is the old tables, exactly as before.
      summaryModel works out everything that is said and drawn (so a test can check it without reading HTML); summaryHtml / barnSummaryHtml draw it. Every chart is inline SVG, no
      library. Nothing depends on colour alone (a PDF is often printed in grey): the result marks have shapes (dot / diamond) and a tick or a cross, and a part that is too small is hatched. */
+  // The Excel Building rows for the ceiling inlets: the three settings, then the layout of each side that has inlets recorded
+  function jetExcelRows(inst, T, R) {
+    const st = inletSettings(inst.building), out = [['Inlet throw, ft', R(st.throwFt, 1)], ['Jet spread, degrees each side', R(st.spreadDeg, 1)], ['Inlets throw', T(inst.building.inletSides === 'one' ? 'One side' : inst.building.inletSides === 'both' ? 'Both sides' : 'From the inlet model')]];
+    [['As installed', 'existing'], ['Proposed', 'proposed']].forEach(([lab, sc]) => { const tx = layoutText(inletLayout(inst.building, inletCount((inst.rows[sc] || {}).inlet), (inst.rows[sc] || {}).inlet)); if (tx) out.push(['Inlet layout, ' + lab.toLowerCase(), T(tx.plan.replace(/^Layout \(estimate\): /, ''))]); });
+    return out;
+  }
   const escH = s => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // the boxes of the Results section that get a bar. core: always drawn (a goal from the template), the rest only when the barn was given a goal. words: what it is when it is under / over the goal;
   // name / sw: the short name and short words for the at-a-glance line.
@@ -5774,7 +5880,7 @@ const VENT = (function () {
     resolveAllPhotos(config || {}, map => { renderReportSync(container, config, meta, map); if (typeof done === 'function') done(); });
   }
   function renderReportSync(container, config, meta, photoMap) {
-    meta = meta || {}; config = config || {}; photoMap = photoMap || {};
+    meta = meta || {}; config = modernNames(config || {}); photoMap = photoMap || {};
     const esc = s => (s == null ? '' : String(s)).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const frPct = num(config.fanReductionPct != null ? config.fanReductionPct : D.farmWide.fanReductionPct);
@@ -5803,6 +5909,12 @@ const VENT = (function () {
     }
     // Everything that drives the numbers, so a reader can check them by hand: the pressures actually used (and whether each was calculated or entered), the factors, the target
     // ranges, and any fan / inlet row whose curve is unverified, unusable, beyond its published data or replaced by a rated CFM.
+    // The ceiling inlet layout (an estimate, information only): the rows and spacing for each side, then how the jet spreads for the last of them
+    function jetReport(inst, withEx) {
+      const bits = []; let jets = '', note = '';
+      [['As installed', 'existing', withEx], ['Proposed', 'proposed', true]].forEach(([lab, sc, on]) => { if (!on) return; const tx = layoutText(inletLayout(inst.building, inletCount((inst.rows[sc] || {}).inlet), (inst.rows[sc] || {}).inlet)); if (!tx) return; bits.push('<b>' + lab + ':</b> ' + esc(tx.plan.replace(/^Layout \(estimate\): /, ''))); jets = tx.jets; note = tx.note || note; });
+      return bits.length ? '<p class="pjet"><b>Ceiling inlet layout (estimate).</b> ' + bits.join(' ') + ' ' + esc(jets) + (note ? ' ' + esc(note) : '') + '</p>' : '';
+    }
     function assumptionsTable(ex, pr, inst, type) {
       const lim = limitsOf(type, inst), tg = inst.targets || {}, rng = (r, u) => limText(r) + (r && u ? ' ' + u : ''), gmark = k => tg[k] ? ' (set for this barn)' : '';   // a goal the barn was given says so
       const mark = (res, key) => { const p = res.pressure[key]; return fmt(p.used, 3) + ' <span class="pmode">(' + (p.mode === 'calc' ? 'calculated' : 'entered') + (p.fallback ? '; no soffit / inlet path recorded, so the tunnel pressure is used' : '') + ')</span>'; };
@@ -5915,7 +6027,7 @@ const VENT = (function () {
       else { showVerdict(aEx, 'As installed', exLang); if (!aPr.incomplete) showVerdict(aPr, 'Proposed remodel', prLang); }   // existing site: as-installed, plus the remodel once one is sized
       const reps = meta.hideExisting ? 0 : countRepairs(inst);
       if (reps) h += '<div class="prepair">&#9888; ' + reps + ' equipment item' + (reps > 1 ? 's' : '') + ' flagged for repair or replacement.</div>';
-      h += assumptionsTable(ex, pr, inst, type) + resultsTable(ex, pr, isFar, rooms) + checksTable(ex, pr) + equipTable(inst) + (meta.hideExisting ? '' : condTable(inst)) + '</div>';
+      h += assumptionsTable(ex, pr, inst, type) + resultsTable(ex, pr, isFar, rooms) + checksTable(ex, pr) + jetReport(inst, showEx) + equipTable(inst) + (meta.hideExisting ? '' : condTable(inst)) + '</div>';
     }));
     const techHtml = h; let tail = '', signHtml = '';
     if (!any && !style) tail += '<p class="rpt-empty">No barns recorded yet — add barns' + (st ? ' to the site' : ' in the audit') + ', then generate the report.</p>';
@@ -5942,7 +6054,7 @@ const VENT = (function () {
      with a display format). Numbers the report does not print (CFM per row, capacities, requirements) are exported at full precision with a display format.
      XLSXW (app/_src/xlsx.js) writes the file. */
   function exportModel(config, meta) {
-    meta = meta || {}; config = config || {};
+    meta = meta || {}; config = modernNames(config || {});
     const S = XLSXW.S, today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const st = meta.siteType, designSite = st === 'proposed', date = meta.date || today, project = meta.project || '—';
     const rep = (x, d) => { const s = fmt(x, d); return s === '—' ? null : +s.replace(/,/g, ''); };
@@ -5995,7 +6107,7 @@ const VENT = (function () {
       push({ v: 'Building', s: S.SECTION });
       push(...head(['Item', 'Value']));
       [['Length, ft', R(num(inst.building.length), 1)], ['Width, ft', R(num(inst.building.width), 1)]].concat(ridgeOf(inst.building) == null ? [['Height, ft', R(num(inst.building.height), 1)]] : [['Sidewall height, ft', R(num(inst.building.height), 1)], ['Ridge height, ft (gable ceiling)', R(ridgeOf(inst.building), 1)], ['Average height, ft (air volume and air speed)', R(airHeight(inst.building), 1)]]).concat([[isFar ? 'Head per room' : 'Inventory, head', R(num(inst.building.inventory), 0)]])
-        .concat(isFar ? [['Rooms', R(rooms, 0)]] : []).concat([['Cross vent', T(inst.building.crossVent || 'No')], ['Center tunnel', T(inst.building.centerTunnel || 'No')]])
+        .concat(isFar ? [['Rooms', R(rooms, 0)]] : []).concat([['Cross vent', T(inst.building.crossVent || 'No')], ['Center tunnel', T(inst.building.centerTunnel || 'No')]]).concat(jetExcelRows(inst, T, R))
         .forEach(([k, v]) => push(T(k), v));
       rows.push(null);
       // verdict, worded as in the report
@@ -6104,7 +6216,7 @@ const VENT = (function () {
   const SCHED_KIND = { fan: r => !!r.model, inlet: r => !!r.model, inletFilter: r => !!r.type, filter: r => !!r.type, coolCell: r => !!r.name, soffit: r => !!r.type, shutter: () => true, damper: () => true };
   const SCHED_HAS = { fan: r => num(r.qty), inlet: r => num(r.qty), inletFilter: r => num(r.qty), filter: r => num(r.qty), coolCell: r => num(r.lenFt), soffit: r => num(r.lenFt), shutter: r => num(r.number), damper: r => num(r.number) };
   function scheduleModel(config, meta) {
-    meta = meta || {}; config = config || {};
+    meta = meta || {}; config = modernNames(config || {});
     const S = XLSXW.S, st = meta.siteType, designSite = st === 'proposed', ignoreEx = !!(meta.hideExisting || designSite), project = meta.project || '—', today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const T = v => ({ v: v == null ? '' : String(v), s: S.TEXT }), N = (x, style) => ({ v: (x == null || !isFinite(x)) ? null : x, s: style }), head = labels => labels.map(l => ({ v: l, s: S.HEAD }));
     const norm = a => a.map(x => String(x == null ? '' : x).trim().toLowerCase()).join('|'), r3 = x => Math.round(x * 1000) / 1000;
@@ -6203,7 +6315,21 @@ const VENT = (function () {
     filter: { mfgs: () => Object.keys(D.filters), models: m => (D.filters[m] || []).map(x => x.m), coeff: (m, mod) => byName(D.filters, m, mod) },
     soffit: { types: () => D.soffit.map(x => x.m), nfa: t => { const r = D.soffit.find(x => x.m === t); return r ? r.nfa : null; } }
   };
-  function byName(dict, mfg, name) { let a = dict[mfg]; let h = a ? a.find(x => x.m === name) : null; if (h) return h; for (const m in dict) { const z = dict[m].find(x => x.m === name); if (z) return z; } return null; }
+  // Three Munters inlets went by B128SP, B128M and B148M (the digit 1 typed for the letter I) until 2026-12-18; they are BI28SP, BI28M and BI48M. A site saved before then still holds the old names, so a lookup accepts them and every way a saved site is read
+  // (the editor, the report, both Excel exports) renames them first; the dashboard summary prints no model names and reads capacities through the lookup. The same three names are in INLET_RENAMES in _tools/apply-published-tables.js.
+  const LEGACY_INLET = { B128SP: 'BI28SP', B128M: 'BI28M', B148M: 'BI48M' };
+  const isLegacyInlet = r => !!r && typeof r.model === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_INLET, r.model);
+  function inletNamesIn(node, fix) {   // does a saved config hold an old inlet name; with fix, renames them where they are
+    let hit = false;
+    (function walk(n) {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n)) { n.forEach(walk); return; }
+      for (const k in n) { const v = n[k]; if (k === 'inlet' && Array.isArray(v)) v.forEach(r => { if (isLegacyInlet(r)) { hit = true; if (fix) r.model = LEGACY_INLET[r.model]; } }); else walk(v); }
+    })(node);
+    return hit;
+  }
+  const modernNames = config => { if (!inletNamesIn(config, false)) return config; const c = clone(config); inletNamesIn(c, true); return c; };   // the config itself when nothing is old, else a corrected copy (the saved site is never changed by looking at it)
+  function byName(dict, mfg, name) { if (dict === D.inlets && Object.prototype.hasOwnProperty.call(LEGACY_INLET, name)) name = LEGACY_INLET[name]; let a = dict[mfg]; let h = a ? a.find(x => x.m === name) : null; if (h) return h; for (const m in dict) { const z = dict[m].find(x => x.m === name); if (z) return z; } return null; }
 
   const CATS = {
     fan: { title: 'Fans', rows: 4, group: 'fan',
@@ -6460,7 +6586,7 @@ const VENT = (function () {
 
     // kind / pressure / barnPressure are written only when a site has them (a plain sow, negative / negative site saves exactly what it always did)
     const snapshot = () => { const o = { v: 2, fanReductionPct: STATE.fanReductionPct, headLoss: STATE.headLoss, filterOversizingPct: STATE.filterOversizingPct, openingCoeff: STATE.openingCoeff, types: STATE.types, activeType: STATE.activeType, idx: STATE.idx, instances: STATE.instances }; if (STATE.kind === 'finishing') o.kind = 'finishing'; if (STATE.pressure) o.pressure = STATE.pressure; if (STATE.barnPressure != null) o.barnPressure = STATE.barnPressure; if (STATE.designDryF != null) o.designDryF = STATE.designDryF; if (STATE.designWetF != null) o.designWetF = STATE.designWetF; return o; };
-    function loadSnap(o) { if (!o || !o.instances) return false; STATE.fanReductionPct = o.fanReductionPct != null ? o.fanReductionPct : STATE.fanReductionPct; STATE.headLoss = o.headLoss != null ? o.headLoss : STATE.headLoss; STATE.filterOversizingPct = o.filterOversizingPct != null ? o.filterOversizingPct : D.farmWide.filterOversizingPct; STATE.openingCoeff = okOC(o.openingCoeff) ? +o.openingCoeff : undefined; STATE.kind = o.kind === 'finishing' ? 'finishing' : undefined; STATE.pressure = o.pressure && (o.pressure.existing === POS || o.pressure.proposed === POS) ? { existing: o.pressure.existing === POS ? POS : NEG, proposed: o.pressure.proposed === POS ? POS : NEG } : undefined; STATE.barnPressure = okSP(o.barnPressure) ? +o.barnPressure : undefined; STATE.designDryF = okTemp(o.designDryF) ? +o.designDryF : undefined; STATE.designWetF = okTemp(o.designWetF) ? +o.designWetF : undefined; STATE.types = o.types || STATE.types; STATE.instances = o.instances; STATE.activeType = o.activeType || STATE.types[0]; STATE.idx = o.idx || {}; STATE.types.forEach(t => { if (STATE.idx[t] == null) STATE.idx[t] = 0; }); return true; }
+    function loadSnap(o) { if (!o || !o.instances) return false; inletNamesIn(o, true); STATE.fanReductionPct = o.fanReductionPct != null ? o.fanReductionPct : STATE.fanReductionPct; STATE.headLoss = o.headLoss != null ? o.headLoss : STATE.headLoss; STATE.filterOversizingPct = o.filterOversizingPct != null ? o.filterOversizingPct : D.farmWide.filterOversizingPct; STATE.openingCoeff = okOC(o.openingCoeff) ? +o.openingCoeff : undefined; STATE.kind = o.kind === 'finishing' ? 'finishing' : undefined; STATE.pressure = o.pressure && (o.pressure.existing === POS || o.pressure.proposed === POS) ? { existing: o.pressure.existing === POS ? POS : NEG, proposed: o.pressure.proposed === POS ? POS : NEG } : undefined; STATE.barnPressure = okSP(o.barnPressure) ? +o.barnPressure : undefined; STATE.designDryF = okTemp(o.designDryF) ? +o.designDryF : undefined; STATE.designWetF = okTemp(o.designWetF) ? +o.designWetF : undefined; STATE.types = o.types || STATE.types; STATE.instances = o.instances; STATE.activeType = o.activeType || STATE.types[0]; STATE.idx = o.idx || {}; STATE.types.forEach(t => { if (STATE.idx[t] == null) STATE.idx[t] = 0; }); return true; }
     function persist() {
       if (onChange) { try { onChange(clone(snapshot())); } catch (e) {} return; }   // a copy: the receiver keeps it and compares it with the next one, so it must not change when the editor does
       if (!manage) return;
@@ -6705,6 +6831,19 @@ const VENT = (function () {
           note.className = 'bld-note' + (g && r == null ? ' warn' : ''); note.textContent = !g ? '' : r == null ? 'Enter a ridge height above the sidewall height. Until then the ceiling is counted as flat, at the sidewall height.' : 'Gable ceiling: the air volume and the air speed use the average height, ' + fmt(airHeight(inst.building), 1) + ' ft (the sidewall plus half the rise to the ridge). The pads and the other sidewall equipment still go on the ' + fmt(side, 1) + ' ft sidewall.'; };
         if (buildingLocked) { rs.disabled = true; ri.disabled = true; } else { rs.addEventListener('change', () => { if (rs.value === 'gable') inst.building.roof = 'gable'; else delete inst.building.roof; roofSync(); schedule(); }); ri.addEventListener('input', () => { inst.building.ridge = ri.value; roofSync(); schedule(); }); }
         rw.appendChild($('div', 'ig')).appendChild(rs); bg.appendChild(rw); bg.appendChild(rig); bg.appendChild(note); roofSync(); }
+      // Ceiling inlets: how far one throws, how wide its jet spreads (degrees each side of its centerline) and whether it throws to both sides of its row (the DoubleL RD2400 and the AP ACI-2 do) or one way.
+      // Blank = the defaults (15 ft, 12.5 degrees, both sides). A value outside its range is flagged and not stored, the way the pad boxes refuse one. The rows and the spacing show under each Inlets table (inletLayout).
+      { const jetBox = (label, unit, key, lo, hi, dflt, title) => { const w = $('label', 'fld'); w.appendChild($('span', 'fl', label)); const i = $('input'); i.type = 'number'; i.step = 'any'; i.min = String(lo); i.max = String(hi); i.placeholder = String(dflt); i.title = title;
+          const shown = () => inst.building[key] != null ? String(inst.building[key]) : ''; i.value = shown(); const ig = $('div', 'ig'); ig.appendChild(i); ig.appendChild($('span', 'unit', unit)); w.appendChild(ig);
+          if (buildingLocked) i.disabled = true; else {
+            i.addEventListener('input', () => { if (i.value === '') { delete inst.building[key]; i.classList.remove('bad-in'); schedule(); } else if (okJet(i.value, lo, hi)) { inst.building[key] = +i.value; i.classList.remove('bad-in'); schedule(); } else i.classList.add('bad-in'); });
+            i.addEventListener('change', () => { if (!(i.value === '' || okJet(i.value, lo, hi))) { i.value = shown(); i.classList.remove('bad-in'); } }); }
+          bg.appendChild(w); };
+        jetBox('Inlet Throw', 'ft', 'inletThrow', JET.throwMin, JET.throwMax, JET.throwFt, 'How far a ceiling inlet throws its air along the ceiling, in feet (to each side for a two-way inlet). Blank = ' + JET.throwFt + ' ft. It sets how many rows the barn needs: rows are no more than twice the throw apart (the throw for a one-way inlet), and never more than ' + JET.rowMaxFt + ' ft. No inlet maker publishes a throw: use one you trust.');
+        jetBox('Jet Spread', '°', 'inletSpread', JET.spreadMin, JET.spreadMax, JET.spreadDeg, 'How wide the inlet’s jet spreads, in degrees on each side of its centerline (typically 10 to 15). Blank = ' + JET.spreadDeg + '°. It sets how wide the jet is where it meets the next row, which the layout line under the inlet table reports.');
+        const iw = $('label', 'fld'); iw.appendChild($('span', 'fl', 'Inlets Throw')); const is = $('select'); [['auto', 'From the inlet model'], ['both', 'Both sides'], ['one', 'One side']].forEach(([v, t]) => { const o = $('option', null, t); o.value = v; is.appendChild(o); }); is.value = inst.building.inletSides === 'one' || inst.building.inletSides === 'both' ? inst.building.inletSides : 'auto'; is.title = 'Which way the inlets throw. From the inlet model (the default) reads the catalog: a two-way inlet (the DoubleL RD2400, the AP ACI-2, the Munters BI) throws to both sides of its row, a one-way inlet (the AP ACI-1-2500) to one side only. Pick Both sides or One side to override it.';
+        if (buildingLocked) is.disabled = true; else is.addEventListener('change', () => { if (is.value === 'one' || is.value === 'both') inst.building.inletSides = is.value; else delete inst.building.inletSides; schedule(); });
+        iw.appendChild($('div', 'ig')).appendChild(is); bg.appendChild(iw); }
       bp.appendChild(bg); host.appendChild(bp);
       if (comboOf(inst)) host.appendChild(buildComboNote(inst));
       if (perBarn) host.appendChild(buildFactorPanel(inst));
@@ -6852,7 +6991,7 @@ const VENT = (function () {
             const box = $('div', 'pickbox');
             const inp = $('input', 'pickinput'); inp.type = 'text'; inp.placeholder = 'Type model / brand…'; inp.autocomplete = 'off'; inp.value = pickLabel(f.pick, rowState);
             const menu = $('div', 'pickmenu');
-            const refresh = q => { q = (q || '').trim().toLowerCase(); menu.innerHTML = ''; const list = pickList(f.pick); const matches = (q ? list.filter(x => x.search.indexOf(q) >= 0) : list).slice(0, 60); matches.forEach(mm => { const it = $('div', 'pickitem', mm.label); it.addEventListener('mousedown', e => { e.preventDefault(); f.fields.forEach(k => rowState[k] = ''); Object.keys(mm.set).forEach(k => rowState[k] = mm.set[k]); inp.value = pickLabel(f.pick, rowState); menu.classList.remove('open'); schedule(); }); menu.appendChild(it); }); if (!matches.length) menu.appendChild($('div', 'pickitem pick-none', 'No match — check the tag, or leave blank')); menu.classList.add('open'); };
+            const refresh = q => { q = (q || '').trim().toLowerCase(); menu.innerHTML = ''; const list = pickList(f.pick); const matches = (q ? list.filter(x => x.search.indexOf(q) >= 0) : list).slice(0, 60); matches.forEach(mm => { const it = $('div', 'pickitem', mm.hint ? '' : mm.label); if (mm.hint) { it.appendChild($('span', null, mm.label)); it.appendChild($('span', 'pickhint', ' · ' + mm.hint)); } it.addEventListener('mousedown', e => { e.preventDefault(); f.fields.forEach(k => rowState[k] = ''); Object.keys(mm.set).forEach(k => rowState[k] = mm.set[k]); inp.value = pickLabel(f.pick, rowState); menu.classList.remove('open'); schedule(); }); menu.appendChild(it); }); if (!matches.length) menu.appendChild($('div', 'pickitem pick-none', 'No match — check the tag, or leave blank')); menu.classList.add('open'); };
             inp.addEventListener('focus', () => refresh(inp.value));
             inp.addEventListener('input', () => refresh(inp.value));
             inp.addEventListener('blur', () => setTimeout(() => menu.classList.remove('open'), 160));
@@ -6928,6 +7067,7 @@ const VENT = (function () {
       }
       else foot.appendChild(totalSlot(sec, cfg.group, 'Total Capacity', 'CFM'));
       block.appendChild(foot);
+      if (ck === 'inlet' && !shared) { const jl = $('div', 'cat-jet'); jl.hidden = true; RES[sec + '.layout'] = jl; block.appendChild(jl); }   // the rows and spacing: filled in by the paint pass (inletLayout)
       if (ck === 'coolCell' && !shared) { const fast = $('div', 'cat-fast'); fast.hidden = true; RES[sec + '.fast'] = fast; block.appendChild(fast); }   // "Too fast": filled in by the paint pass when the pads run faster than a pad should
       // (every category gets its "To add" box; it stays hidden when toAdd gives no line for it, e.g. fans when the existing side has none recorded. Fans get a second box, 'fanMin', for the min stage)
       if (sec !== 'existing' && scenarios.indexOf('existing') >= 0 && !shared) {
@@ -7065,6 +7205,8 @@ const VENT = (function () {
         if (sec === 'existing') exRes = res;
         CAT_ORDER.forEach(ck => (res.rows[ck] || []).forEach((rr, i) => { const refs = (OUT[sec][ck] || [])[i]; if (!refs) return; CATS[ck].outputs.forEach(o => { if (refs[o.k]) refs[o.k].textContent = fmt(rr[o.k], o.dec || 0); }); if (refs.__sub) paintRowNote(refs, rr, ck, inst.rows[sec][ck][i]); }));
         paintSp(sec, 'fan', res.pressure.fan, res.mode); paintSp(sec, 'fanMin', res.pressure.fanMin, res.mode);
+        { const jl = RES[sec + '.layout']; if (jl) { const qty = ((inst.rows[sec] || {}).inlet || []).filter(r => r && r.model).reduce((a, r) => a + num(r.qty), 0), tx = layoutText(inletLayout(inst.building, qty, (inst.rows[sec] || {}).inlet)); jl.hidden = !tx; jl.textContent = '';
+          if (tx) { jl.appendChild($('div', 'cj-plan', tx.plan)); jl.appendChild($('div', 'cj-jets', tx.jets)); if (tx.note) jl.appendChild($('div', 'cj-note', tx.note)); } } }
         { const sw = RES[sec + '.spwarn']; if (sw) { sw.hidden = !res.warnings.length; sw.textContent = res.warnings.length ? '⚠ ' + res.warnings.join(' · ') : ''; } }
         const T = res.totals;
         setRes(sec + '.tot.fanMin', fmt(T.fanMin)); setRes(sec + '.tot.fanMax', fmt(T.fanMax)); setRes(sec + '.tot.inlet', fmt(T.inlet)); setRes(sec + '.tot.inletFilter', fmt(T.inletFilter));
@@ -7135,7 +7277,7 @@ const VENT = (function () {
     return hits.find(c => c.where === 'team') || hits[0] || null;   // the team's copy matters most
   }
 
-  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, scheduleModel, exportScheduleXlsx, assess, padCells, padEffAt, padVel, padLeaving, padThickOf, airHeight, ridgeOf, isGable, dimsText, PAD_EFF, padEffRange, padEffLabel, okTemp, TEMP_MIN, TEMP_MAX, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
+  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, scheduleModel, exportScheduleXlsx, assess, padCells, padEffAt, padVel, padLeaving, padThickOf, airHeight, ridgeOf, isGable, dimsText, JET, inletSettings, inletWays, inletSides, inletLayout, layoutText, PAD_EFF, padEffRange, padEffLabel, okTemp, TEMP_MIN, TEMP_MAX, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
 })();
 
 const TEAM_CONFIG = {
@@ -7757,7 +7899,7 @@ const SHELL = (function () {
      The steps follow the order of the work; the team step is only there when team sharing is on. Text only: no site data goes into it. */
   const HELP_STEPS = [
     ['Start a site.', 'Press “+ New site”. Say whether it is an Existing site (already built: you record what is there, then size a remodel) or a Proposed site (a new design), a sow or finishing site, and positive or negative pressure. Add the name, client and job number, and how many barns of each type.'],
-    ['Fill in each barn.', 'Each kind of barn has a tab (Gestation, Breeding, Farrowing and so on). Enter the building: length, width, height and the head it holds. A barn with a peaked ceiling is set to Gable under Ceiling: the height box then means the sidewall height and you add the ridge height, and the air volume and air speed use the average of the two. A farrowing barn is entered for one room, with the number of rooms. A Combined barn is farrowing rooms plus an optional wean room and isolation room that share the hallway, the cool cells and the filter bank.'],
+    ['Fill in each barn.', 'Each kind of barn has a tab (Gestation, Breeding, Farrowing and so on). Enter the building: length, width, height and the head it holds. A barn with a peaked ceiling is set to Gable under Ceiling: the height box then means the sidewall height and you add the ridge height, and the air volume and air speed use the average of the two. Under Inlet Throw, Jet Spread and Inlets Throw you can tell the app how far your ceiling inlets throw their air (15 ft to each side is assumed) and how wide the jet spreads (12.5° each side). Inlets Throw starts at From the inlet model: every inlet in the list is tagged one-way, two-way or four-way, and a barn with a one-way inlet (the AP ACI-1-2500) is planned with its inlets throwing one way, otherwise to both sides; pick Both sides or One side there to decide it yourself. Under each Inlets table it then shows how many rows of inlets the barn needs, how far apart they are across the barn and along it, and how wide the jet is where it meets the next row. A farrowing barn is entered for one room, with the number of rooms. A Combined barn is farrowing rooms plus an optional wean room and isolation room that share the hallway, the cool cells and the filter bank.'],
     ['Record what is installed.', 'On an existing site, enter each fan, inlet, inlet filter, cool cell, filter bank, soffit and shutter under Existing. Type the make or model off the tag and the picker finds it, then add the quantity and sizes. Mark each one Working, Needs repair or Not working, and add a photo if you want one.'],
     ['Design the proposed side.', 'Type what you plan to put in, or press “✨ Recommend sizing” and the app sizes the whole barn to its goals. Then change anything you like. If there is no wall left to add more of a table, press 🔓 Lock on it: Recommend sizing keeps it as typed, works out the pressure it needs and sizes the rest around it.'],
     ['Read the results.', 'Each barn is compared with its goals (open “Targets” to change them for that barn). The checks say Sufficient or Insufficient, and “To add” under a proposed table says how much more to buy. A cool cell pad that runs too fast is flagged. The fan factor and static pressure are yours to set; the app calculates them until you type your own.'],
