@@ -254,6 +254,11 @@ em{font-style:italic;color:var(--muted)}
 .cat-jet[hidden]{display:none}
 .cat-jet .cj-plan{color:var(--ink);font-weight:600;margin-bottom:3px}
 .cat-jet .cj-note{margin-top:3px;color:var(--warn);font-weight:600}
+.cat-layin{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px;padding:6px 12px;border:1px dashed var(--line);border-radius:8px;font-size:12px;color:var(--muted)}
+.cat-layin .cl-h{font-weight:600;color:var(--ink)}
+.cat-layin .cl-f{display:inline-flex;align-items:center;gap:6px}
+.cat-layin input{width:88px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;font-size:13px}
+.cat-layin .cl-hint{flex:1 1 220px}
 .cf-head{font-weight:700;color:var(--warn)}
 .cf-why,.cf-fix{margin-top:3px;color:var(--ink)}
 .ca-label{font-size:10px;font-weight:700;color:var(--accent-700);text-transform:uppercase;letter-spacing:.4px}
@@ -4732,25 +4737,45 @@ const VENT = (function () {
     const e = b && b.inletSides;
     return e === "one" || e === "both" ? { sides: e, auto: false, oneWay: one, fourWay: four } : { sides: one.length ? "one" : "both", auto: true, oneWay: one, fourWay: four };
   }
-  function inletLayout(b, qty, rows) {   // null when the barn has no width; the rows only need the width, the spacing along the row needs the length and the inlet count; `rows` (the barn side's inlet rows) says which way the inlets throw
+  function inletLayout(b, qty, rows, rec) {   // rec: the recorded rows / inlets per row of the as-installed side (recordedLayout), or none. null when the barn has no width; the rows only need the width, the spacing along the row needs the length and the inlet count; `rows` (the barn side's inlet rows) says which way the inlets throw
     const L = num(b && b.length), W = num(b && b.width), n = num(qty); if (!(W > 0)) return null;
     const st = inletSettings(b), sd = inletSides(b, rows); st.sides = sd.sides; const both = st.sides === "both", pitchMax = Math.min(JET.rowMaxFt, both ? 2 * st.throwFt : st.throwFt);
     const rows2 = Math.max(1, Math.ceil(W / pitchMax - 1e-9)), pitch = W / rows2, reach = both ? pitch / 2 : pitch, tanS = Math.tan(st.spreadDeg * Math.PI / 180), jetW = 2 * reach * tanS;
     const lay = { rows: rows2, pitch, pitchMax, reach, jetW, throwFt: st.throwFt, spreadDeg: st.spreadDeg, sides: st.sides, autoSides: sd.auto, oneWay: sd.oneWay, fourWay: sd.fourWay, wallFt: both ? pitch / 2 : null, qty: n > 0 ? n : 0, perRow: null, along: null, cover: null, meetFt: null, alongOver: false };
     if (n > 0 && L > 0) { lay.perRow = Math.max(1, Math.ceil(n / rows2 - 1e-9)); lay.along = L / lay.perRow; lay.cover = Math.min(1, jetW / lay.along); lay.meetFt = lay.along / (2 * tanS); lay.alongOver = lay.along > JET.alongMaxFt + 1e-9; }
+    const rR = rec && rec.rows || null, pR = rec && rec.per || null;
+    if (L > 0 && (rR || pR) && ((rR && pR) || n > 0)) {   // recorded: the rows and the count per row as they are in the barn (one of them from the inlet table's count when only one was typed)
+      const rows3 = rR || Math.max(1, Math.ceil(n / pR - 1e-9)), per3 = pR || Math.max(1, Math.ceil(n / rR - 1e-9)), pitch3 = W / rows3, reach3 = both ? pitch3 / 2 : pitch3, jetW3 = 2 * reach3 * tanS;
+      Object.assign(lay, { recorded: true, recRows: !!rR, recPer: !!pR, rows: rows3, pitch: pitch3, reach: reach3, jetW: jetW3, wallFt: both ? pitch3 / 2 : null, perRow: per3, along: L / per3, count: rows3 * per3,
+        acrossOver: pitch3 > pitchMax + 1e-9, mismatch: !!(rR && pR && n > 0 && rows3 * per3 !== n) });
+      lay.cover = Math.min(1, jetW3 / lay.along); lay.meetFt = lay.along / (2 * tanS); lay.alongOver = lay.along > JET.alongMaxFt + 1e-9;
+    }
     return lay;
   }
+  /* The as-installed side can RECORD its layout: how many rows of inlets the barn has and how many inlets are in a row (inst.layout.existing = { rows, per }, whole numbers, written only when typed; boxes under the as-installed
+     Inlets table). Blank = the estimate above. With one of the two typed, the other comes from the inlet table's count (rows = count / per, per = count / rows, rounded up); with both typed they are used as they are and a note
+     says so when rows x per is not the table's count. The spacing is worked out as if the rows and the inlets were evenly spread. Information only, like the rest of the layout: no total, check or verdict reads it. The Proposed
+     side is designed by Recommend sizing, so it is always the estimate. */
+  const LAYREC = { rowsMax: 40, perMax: 200 };
+  const okCount = (v, hi) => (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) && isFinite(+v) && +v === Math.floor(+v) && +v >= 1 && +v <= hi;
+  const recordedLayout = (inst, sec) => { const r = sec === "existing" && inst && inst.layout && inst.layout.existing; if (!r) return null; const rows = okCount(r.rows, LAYREC.rowsMax) ? +r.rows : null, per = okCount(r.per, LAYREC.perMax) ? +r.per : null; return rows || per ? { rows, per } : null; };
   const inletCount = rows => (rows || []).filter(r => r && r.model).reduce((a, r) => a + num(r.qty), 0);
   const layoutClause = lay => lay.rows + " row" + (lay.rows > 1 ? "s" : "") + (lay.perRow ? " of ~" + lay.perRow : "") + ", about " + fmt(lay.pitch, 1) + " ft apart across the barn" + (lay.along && lay.perRow > 1 ? ", one every ~" + fmt(lay.along, 1) + " ft along each row" : "");
   const oneWayNote = lay => lay.autoSides && lay.oneWay.length ? " (" + lay.oneWay.join(", ") + (lay.oneWay.length > 1 ? " are one-way inlets" : " is a one-way inlet") + ")" : "";   // only when the inlet model, not the box, made it one-way
   const fourWayNote = lay => lay.fourWay.length ? lay.fourWay.join(", ") + (lay.fourWay.length > 1 ? " are four-way inlets" : " is a four-way inlet") + " and also throw" + (lay.fourWay.length > 1 ? "" : "s") + " along the row. " : "";
   const layoutWhy = lay => "rows from a " + fmt(lay.throwFt, 1) + " ft throw " + (lay.sides === "both" ? "to each side" : "one way" + oneWayNote(lay)) + ", no more than " + fmt(lay.pitchMax, 1) + " ft apart; ";
-  function layoutText(lay) {   // the lines shown under the inlet table and in the report: the layout, the jets, and (only when the inlets are further apart than published) a note
+  function layoutText(lay) {   // the lines shown under the inlet table and in the report: the layout, the jets, and (only when something is off) a note. kind: 'estimate' or 'recorded'; body: the layout without its "Layout (kind): " lead-in
     if (!lay || !lay.perRow) return null;
-    const both = lay.sides === "both", out = {};
-    out.plan = "Layout (estimate): " + lay.rows + " row" + (lay.rows > 1 ? "s" : "") + " of about " + lay.perRow + " inlets, about " + fmt(lay.pitch, 1) + " ft apart across the barn" + (both ? " (the first and last row " + fmt(lay.wallFt, 1) + " ft from the sidewalls)" : "") + ", one every " + fmt(lay.along, 1) + " ft along each row.";
-    out.jets = "Each inlet throws " + fmt(lay.throwFt, 1) + " ft " + (both ? "to each side" : "one way" + oneWayNote(lay)) + ". " + fourWayNote(lay) + "A jet that spreads " + fmt(lay.spreadDeg, 1) + "° each side of its centerline is " + fmt(lay.jetW, 1) + " ft wide " + fmt(lay.reach, 1) + " ft out, where it meets the next row’s air: " + Math.round(lay.cover * 100) + "% of the " + fmt(lay.along, 1) + " ft between inlets. Neighboring jets would join about " + fmt(lay.meetFt, 0) + " ft out. Information only: the throw sets the rows, the air sets the count along the row, and JEG’s own barns run 20 to 28 ft between inlets (published: no more than 25 to 30 ft across and 20 to 25 ft along; PM1780, AP).";
-    out.note = lay.alongOver ? "The inlets are about " + fmt(lay.along, 1) + " ft apart along the row, past the " + JET.alongMaxFt + " ft published (AP: 20 to 25 ft)." : null;
+    const both = lay.sides === "both", rec = !!lay.recorded, out = { kind: rec ? "recorded" : "estimate" };
+    out.body = rec ? (lay.recRows ? "" : "about ") + lay.rows + " row" + (lay.rows > 1 ? "s" : "") + " of " + (lay.recPer ? "" : "about ") + lay.perRow + " inlets, about " + fmt(lay.pitch, 1) + " ft apart across the barn" + (both ? " (the first and last row " + fmt(lay.wallFt, 1) + " ft from the sidewalls, if the rows are evenly spaced)" : "") + ", one every " + fmt(lay.along, 1) + " ft along each row if the inlets are evenly spaced."
+      : lay.rows + " row" + (lay.rows > 1 ? "s" : "") + " of about " + lay.perRow + " inlets, about " + fmt(lay.pitch, 1) + " ft apart across the barn" + (both ? " (the first and last row " + fmt(lay.wallFt, 1) + " ft from the sidewalls)" : "") + ", one every " + fmt(lay.along, 1) + " ft along each row.";
+    out.plan = "Layout (" + out.kind + "): " + out.body;
+    out.jets = "Each inlet throws " + fmt(lay.throwFt, 1) + " ft " + (both ? "to each side" : "one way" + oneWayNote(lay)) + ". " + fourWayNote(lay) + "A jet that spreads " + fmt(lay.spreadDeg, 1) + "° each side of its centerline is " + fmt(lay.jetW, 1) + " ft wide " + fmt(lay.reach, 1) + " ft out, where it meets the next row’s air: " + Math.round(lay.cover * 100) + "% of the " + fmt(lay.along, 1) + " ft between inlets. Neighboring jets would join about " + fmt(lay.meetFt, 0) + " ft out. Information only: " + (rec ? "these are the rows and the count per row recorded for the barn" : "the throw sets the rows, the air sets the count along the row") + ", and JEG’s own barns run 20 to 28 ft between inlets (published: no more than 25 to 30 ft across and 20 to 25 ft along; PM1780, AP).";
+    const notes = [];
+    if (lay.alongOver) notes.push("The inlets are about " + fmt(lay.along, 1) + " ft apart along the row, past the " + JET.alongMaxFt + " ft published (AP: 20 to 25 ft).");
+    if (lay.acrossOver) notes.push("The rows are about " + fmt(lay.pitch, 1) + " ft apart across the barn, past the " + fmt(lay.pitchMax, 1) + " ft the inlets reach (a " + fmt(lay.throwFt, 1) + " ft throw " + (both ? "to each side" : "one way") + ", never more than " + JET.rowMaxFt + " ft), so the air from neighboring rows would not meet.");
+    if (lay.mismatch) notes.push("The inlet table lists " + lay.qty + " inlets, but " + lay.rows + " rows of " + lay.perRow + " is " + lay.count + ": check the rows, the count per row, or the table.");
+    out.note = notes.length ? notes.join(" ") : null;
     return out;
   }
   // The filter bank is bought in frame units 3 filters high: 3H x 2W (6 filters) or 3H x 1W (3 filters). The "To add" filter bank options count those units.
@@ -5755,7 +5780,8 @@ const VENT = (function () {
   // The Excel Building rows for the ceiling inlets: the three settings, then the layout of each side that has inlets recorded
   function jetExcelRows(inst, T, R) {
     const st = inletSettings(inst.building), out = [['Inlet throw, ft', R(st.throwFt, 1)], ['Jet spread, degrees each side', R(st.spreadDeg, 1)], ['Inlets throw', T(inst.building.inletSides === 'one' ? 'One side' : inst.building.inletSides === 'both' ? 'Both sides' : 'From the inlet model')]];
-    [['As installed', 'existing'], ['Proposed', 'proposed']].forEach(([lab, sc]) => { const tx = layoutText(inletLayout(inst.building, inletCount((inst.rows[sc] || {}).inlet), (inst.rows[sc] || {}).inlet)); if (tx) out.push(['Inlet layout, ' + lab.toLowerCase(), T(tx.plan.replace(/^Layout \(estimate\): /, ''))]); });
+    [['As installed', 'existing'], ['Proposed', 'proposed']].forEach(([lab, sc]) => { const rec = recordedLayout(inst, sc), tx = layoutText(inletLayout(inst.building, inletCount((inst.rows[sc] || {}).inlet), (inst.rows[sc] || {}).inlet, rec)); if (tx) out.push(['Inlet layout, ' + lab.toLowerCase() + (tx.kind === 'recorded' ? ' (recorded)' : ''), T(tx.body)]);
+      if (rec && rec.rows) out.push(['Inlet rows, ' + lab.toLowerCase() + ' (recorded)', R(rec.rows, 0)]); if (rec && rec.per) out.push(['Inlets per row, ' + lab.toLowerCase() + ' (recorded)', R(rec.per, 0)]); });
     return out;
   }
   const escH = s => (s == null ? '' : String(s)).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -5914,9 +5940,11 @@ const VENT = (function () {
     // ranges, and any fan / inlet row whose curve is unverified, unusable, beyond its published data or replaced by a rated CFM.
     // The ceiling inlet layout (an estimate, information only): the rows and spacing for each side, then how the jet spreads for the last of them
     function jetReport(inst, withEx) {
-      const bits = []; let jets = '', note = '';
-      [['As installed', 'existing', withEx], ['Proposed', 'proposed', true]].forEach(([lab, sc, on]) => { if (!on) return; const tx = layoutText(inletLayout(inst.building, inletCount((inst.rows[sc] || {}).inlet), (inst.rows[sc] || {}).inlet)); if (!tx) return; bits.push('<b>' + lab + ':</b> ' + esc(tx.plan.replace(/^Layout \(estimate\): /, ''))); jets = tx.jets; note = tx.note || note; });
-      return bits.length ? '<p class="pjet"><b>Ceiling inlet layout (estimate).</b> ' + bits.join(' ') + ' ' + esc(jets) + (note ? ' ' + esc(note) : '') + '</p>' : '';
+      const sides = []; let jets = '', notes = [];
+      [['As installed', 'existing', withEx], ['Proposed', 'proposed', true]].forEach(([lab, sc, on]) => { if (!on) return; const tx = layoutText(inletLayout(inst.building, inletCount((inst.rows[sc] || {}).inlet), (inst.rows[sc] || {}).inlet, recordedLayout(inst, sc))); if (!tx) return; sides.push([lab, tx]); jets = tx.jets; if (tx.note) notes.push(tx.note); });
+      const anyRec = sides.some(s => s[1].kind === 'recorded');   // a recorded side says so, and then so does an estimated one next to it
+      const bits = sides.map(([lab, tx]) => '<b>' + lab + (anyRec ? ' (' + tx.kind + ')' : '') + ':</b> ' + esc(tx.body));
+      return bits.length ? '<p class="pjet"><b>Ceiling inlet layout' + (anyRec ? '' : ' (estimate)') + '.</b> ' + bits.join(' ') + ' ' + esc(jets) + (notes.length ? ' ' + esc(notes.join(' ')) : '') + '</p>' : '';
     }
     function assumptionsTable(ex, pr, inst, type) {
       const lim = limitsOf(type, inst), tg = inst.targets || {}, rng = (r, u) => limText(r) + (r && u ? ' ' + u : ''), gmark = k => tg[k] ? ' (set for this barn)' : '';   // a goal the barn was given says so
@@ -6790,6 +6818,7 @@ const VENT = (function () {
       dst.building = clone(src.building);   // building size (identical barns), equipment list — but never per-item condition/photos
       if (perBarn) ['fanReductionPct', 'headLoss', 'filterOversizingPct', 'openingCoeff'].forEach(k => { if (src[k] != null) dst[k] = src[k]; else delete dst[k]; });   // identical barn → same fan factor
       CAT_ORDER.forEach(ck => { dst.rows.existing[ck] = (src.rows.existing[ck] || []).map(r => { const o = {}; Object.keys(r).forEach(k => { if (k !== 'cond' && k !== 'photo') o[k] = r[k]; }); return o; }); });
+      if (src.layout && src.layout.existing) dst.layout = Object.assign({}, dst.layout, { existing: clone(src.layout.existing) }); else if (dst.layout) { delete dst.layout.existing; if (!Object.keys(dst.layout).length) delete dst.layout; }   // the recorded inlet rows go with the as-installed list
       buildBarn(); persist();
     }
     function importConfig(file) { const rd = new FileReader(); rd.onload = () => { try { const o = JSON.parse(rd.result); if (loadSnap(o)) { fwReflect(); renderTypeTabs(); renderInstanceBar(); buildBarn(); persist(); migratePhotos(); } else alert('That file is not a valid ventilation config.'); } catch (e) { alert('Could not read file: ' + e.message); } }; rd.readAsText(file); }
@@ -7070,6 +7099,7 @@ const VENT = (function () {
       }
       else foot.appendChild(totalSlot(sec, cfg.group, 'Total Capacity', 'CFM'));
       block.appendChild(foot);
+      if (ck === 'inlet' && !shared && sec === 'existing') block.appendChild(buildLayoutIn(inst, locked));   // what was counted in the barn: rows and inlets per row
       if (ck === 'inlet' && !shared) { const jl = $('div', 'cat-jet'); jl.hidden = true; RES[sec + '.layout'] = jl; block.appendChild(jl); }   // the rows and spacing: filled in by the paint pass (inletLayout)
       if (ck === 'coolCell' && !shared) { const fast = $('div', 'cat-fast'); fast.hidden = true; RES[sec + '.fast'] = fast; block.appendChild(fast); }   // "Too fast": filled in by the paint pass when the pads run faster than a pad should
       // (every category gets its "To add" box; it stays hidden when toAdd gives no line for it, e.g. fans when the existing side has none recorded. Fans get a second box, 'fanMin', for the min stage)
@@ -7081,6 +7111,19 @@ const VENT = (function () {
       return block;
     }
     // The lock under a proposed table's title: there is no wall left to add more of it. Locked, Recommend sizing keeps the rows as typed, works out the pressure they need, and sizes the rest around it.
+    function buildLayoutIn(inst, locked) {   // the as-installed side's recorded layout (inst.layout.existing = { rows, per }); blank = the estimate under the table. A value that is not a whole number in range is flagged and not stored.
+      const row = $('div', 'cat-layin'); row.appendChild($('span', 'cl-h', 'Counted in the barn'));
+      const box = (key, label, hi, title) => { const w = $('label', 'cl-f'); w.appendChild($('span', 'cl-l', label)); const i = $('input'); i.type = 'number'; i.step = '1'; i.min = '1'; i.max = String(hi); i.placeholder = 'estimate'; i.title = title;
+        const cur = () => inst.layout && inst.layout.existing && inst.layout.existing[key] != null ? String(inst.layout.existing[key]) : ''; i.value = cur(); w.appendChild(i); row.appendChild(w);
+        if (locked) { i.disabled = true; return; }
+        const store = v => { if (v == null) { if (inst.layout && inst.layout.existing) { delete inst.layout.existing[key]; if (!Object.keys(inst.layout.existing).length) delete inst.layout.existing; if (!Object.keys(inst.layout).length) delete inst.layout; } } else { if (!inst.layout) inst.layout = {}; if (!inst.layout.existing) inst.layout.existing = {}; inst.layout.existing[key] = v; } };
+        i.addEventListener('input', () => { if (i.value === '') { store(null); i.classList.remove('bad-in'); schedule(); } else if (okCount(i.value, hi)) { store(+i.value); i.classList.remove('bad-in'); schedule(); } else i.classList.add('bad-in'); });
+        i.addEventListener('change', () => { if (!(i.value === '' || okCount(i.value, hi))) { i.value = cur(); i.classList.remove('bad-in'); } }); };
+      box('rows', 'Rows', LAYREC.rowsMax, 'How many rows of ceiling inlets the barn has, counted across its width (1 to ' + LAYREC.rowsMax + '). Blank = the layout under the table is an estimate from the inlet throw.');
+      box('per', 'Inlets per row', LAYREC.perMax, 'How many inlets are in one row, counted along the barn (about, if the rows differ; 1 to ' + LAYREC.perMax + '). Blank = worked out from the inlet table\'s count and the rows.');
+      row.appendChild($('span', 'cl-hint', 'Type what you counted. Fill in one and the other comes from the table; leave both blank to estimate the layout.'));
+      return row;
+    }
     function buildLockRow(inst, sec, ck, block) {
       const row = $('div', 'cat-lock'), btn = $('button', 'btn-lock'), note = $('span', 'lock-note'), on = () => !!(inst.holds && inst.holds[ck]);
       btn.type = 'button';
@@ -7208,7 +7251,7 @@ const VENT = (function () {
         if (sec === 'existing') exRes = res;
         CAT_ORDER.forEach(ck => (res.rows[ck] || []).forEach((rr, i) => { const refs = (OUT[sec][ck] || [])[i]; if (!refs) return; CATS[ck].outputs.forEach(o => { if (refs[o.k]) refs[o.k].textContent = fmt(rr[o.k], o.dec || 0); }); if (refs.__sub) paintRowNote(refs, rr, ck, inst.rows[sec][ck][i]); }));
         paintSp(sec, 'fan', res.pressure.fan, res.mode); paintSp(sec, 'fanMin', res.pressure.fanMin, res.mode);
-        { const jl = RES[sec + '.layout']; if (jl) { const qty = ((inst.rows[sec] || {}).inlet || []).filter(r => r && r.model).reduce((a, r) => a + num(r.qty), 0), tx = layoutText(inletLayout(inst.building, qty, (inst.rows[sec] || {}).inlet)); jl.hidden = !tx; jl.textContent = '';
+        { const jl = RES[sec + '.layout']; if (jl) { const qty = ((inst.rows[sec] || {}).inlet || []).filter(r => r && r.model).reduce((a, r) => a + num(r.qty), 0), tx = layoutText(inletLayout(inst.building, qty, (inst.rows[sec] || {}).inlet, recordedLayout(inst, sec))); jl.hidden = !tx; jl.textContent = '';
           if (tx) { jl.appendChild($('div', 'cj-plan', tx.plan)); jl.appendChild($('div', 'cj-jets', tx.jets)); if (tx.note) jl.appendChild($('div', 'cj-note', tx.note)); } } }
         { const sw = RES[sec + '.spwarn']; if (sw) { sw.hidden = !res.warnings.length; sw.textContent = res.warnings.length ? '⚠ ' + res.warnings.join(' · ') : ''; } }
         const T = res.totals;
@@ -7280,7 +7323,7 @@ const VENT = (function () {
     return hits.find(c => c.where === 'team') || hits[0] || null;   // the team's copy matters most
   }
 
-  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, exportXlsx, scheduleModel, exportScheduleXlsx, assess, padCells, padEffAt, padVel, padLeaving, padThickOf, airHeight, ridgeOf, isGable, dimsText, JET, inletSettings, inletWays, inletSides, inletLayout, layoutText, PAD_EFF, padEffRange, padEffLabel, okTemp, TEMP_MIN, TEMP_MAX, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
+  return { mount, computeSection, scenarioInputs, cat, CATS, fmt, data: D, sampleSnapshot, blankSnapshot, renderReport, summarize, recommendProposed, recommendGroup, comboGroup, comboOf, comboAddArea, comboRemoveArea, COMBO, COMBO_LABEL, COMBO_SHARED, dname, setHold, holdKeys, toAdd, photos, findDuplicateSite, renderReportSync, fanCfm, inletCfm, ocOf, modeOf, okOC, okSP, SP_MIN, SP_MAX, OC_DEFAULT, rowNotes, pickList, exportModel, recordedLayout, exportXlsx, scheduleModel, exportScheduleXlsx, assess, padCells, padEffAt, padVel, padLeaving, padThickOf, airHeight, ridgeOf, isGable, dimsText, JET, inletSettings, inletWays, inletSides, inletLayout, layoutText, PAD_EFF, padEffRange, padEffLabel, okTemp, TEMP_MIN, TEMP_MAX, summaryModel, limitsOf, reqsOf, limText, TARGET_ROWS, pressureOf, kindOf, kinds: SITE_KINDS, POS, NEG, BARN_PRESSURE_DEFAULT };
 })();
 
 const TEAM_CONFIG = {
@@ -7902,7 +7945,7 @@ const SHELL = (function () {
      The steps follow the order of the work; the team step is only there when team sharing is on. Text only: no site data goes into it. */
   const HELP_STEPS = [
     ['Start a site.', 'Press “+ New site”. Say whether it is an Existing site (already built: you record what is there, then size a remodel) or a Proposed site (a new design), a sow or finishing site, and positive or negative pressure. Add the name, client and job number, and how many barns of each type.'],
-    ['Fill in each barn.', 'Each kind of barn has a tab (Gestation, Breeding, Farrowing and so on). Enter the building: length, width, height and the head it holds. A barn with a peaked ceiling is set to Gable under Ceiling: the height box then means the sidewall height and you add the ridge height, and the air volume and air speed use the average of the two. Under Inlet Throw, Jet Spread and Inlets Throw you can tell the app how far your ceiling inlets throw their air (15 ft to each side is assumed) and how wide the jet spreads (12.5° each side). Inlets Throw starts at From the inlet model: every inlet in the list is tagged one-way, two-way or four-way, and a barn with a one-way inlet (the AP ACI-1-2500) is planned with its inlets throwing one way, otherwise to both sides; pick Both sides or One side there to decide it yourself. Under each Inlets table it then shows how many rows of inlets the barn needs, how far apart they are across the barn and along it, and how wide the jet is where it meets the next row. A farrowing barn is entered for one room, with the number of rooms. A Combined barn is farrowing rooms plus an optional wean room and isolation room that share the hallway, the cool cells and the filter bank.'],
+    ['Fill in each barn.', 'Each kind of barn has a tab (Gestation, Breeding, Farrowing and so on). Enter the building: length, width, height and the head it holds. A barn with a peaked ceiling is set to Gable under Ceiling: the height box then means the sidewall height and you add the ridge height, and the air volume and air speed use the average of the two. Under Inlet Throw, Jet Spread and Inlets Throw you can tell the app how far your ceiling inlets throw their air (15 ft to each side is assumed) and how wide the jet spreads (12.5° each side). Inlets Throw starts at From the inlet model: every inlet in the list is tagged one-way, two-way or four-way, and a barn with a one-way inlet (the AP ACI-1-2500) is planned with its inlets throwing one way, otherwise to both sides; pick Both sides or One side there to decide it yourself. Under each Inlets table it then shows how many rows of inlets the barn needs, how far apart they are across the barn and along it, and how wide the jet is where it meets the next row. On the as-installed side, type the rows of inlets and the inlets per row you counted in the barn under its Inlets table (fill in one and the other comes from the table; leave both blank for the estimate) and the layout lines use what you counted. A farrowing barn is entered for one room, with the number of rooms. A Combined barn is farrowing rooms plus an optional wean room and isolation room that share the hallway, the cool cells and the filter bank.'],
     ['Record what is installed.', 'On an existing site, enter each fan, inlet, inlet filter, cool cell, filter bank, soffit and shutter under Existing. Type the make or model off the tag and the picker finds it, then add the quantity and sizes. Mark each one Working, Needs repair or Not working, and add a photo if you want one.'],
     ['Design the proposed side.', 'Type what you plan to put in, or press “✨ Recommend sizing” and the app sizes the whole barn to its goals. Then change anything you like. If there is no wall left to add more of a table, press 🔓 Lock on it: Recommend sizing keeps it as typed, works out the pressure it needs and sizes the rest around it.'],
     ['Read the results.', 'Each barn is compared with its goals (open “Targets” to change them for that barn). The checks say Sufficient or Insufficient, and “To add” under a proposed table says how much more to buy. A cool cell pad that runs too fast is flagged. The fan factor and static pressure are yours to set; the app calculates them until you type your own.'],
