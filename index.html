@@ -339,6 +339,12 @@ em{font-style:italic;color:var(--muted)}
 .cat-heat{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--panel2,#f4f8fa);font-size:12px;line-height:1.5;color:var(--text,#2b3b43)}
 .cat-heat .ch-line+.ch-line{margin-top:5px}
 .cat-heat .ch-mute{color:var(--muted)}
+.cat-heat .ch-head{font-weight:700;margin-bottom:4px}
+.cat-heat .ch-row{display:flex;justify-content:space-between;gap:16px;max-width:560px}
+.cat-heat .ch-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cat-heat .ch-sum{border-top:1px solid var(--line);margin-top:3px;padding-top:3px}
+.cat-heat .ch-need{font-weight:700}
+.cat-heat .ch-row+.ch-line{margin-top:8px}
 
 /* ===== HYBRID: spreadsheet-style entry tables (full width, stacked) + polished dashboard ===== */
 .layout-hybrid .dashboard{order:-1;border-left:4px solid var(--brand)}
@@ -7469,9 +7475,17 @@ const VENT = (function () {
       sub('roomTemp', sm.room != null ? 'air in ' + fmt(sm.tin, 1) + ' °F (' + (sm.src === 'leaving' ? 'leaving the cool cells' : 'design dry bulb' + (sm.coolCells ? '; cool cells not counted, no wet bulb' : '')) + ') + ' + fmt(sm.rise, 1) + ' °F rise · goal ' + fmt(sm.target) + ' °F or less · ' + (sm.hot ? 'too warm' : 'within the goal')
         : sm.need === 'dry' ? 'enter the site’s design dry bulb (and wet bulb, for the cool cells) in the factor box' : 'no fans recorded', sm.room != null ? 'range-' + (sm.hot ? 'high' : 'ok') : '');
       if (hn) {
-        hn.appendChild($('div', 'ch-line', 'Heat the room loses at ' + fmt(h.designF) + ' °F outside and ' + fmt(h.setF) + ' °F inside: ventilation ' + fmt(h.vent) + ' (' + fmt(h.minCfm) + ' CFM) + walls ' + fmt(h.UAw) + ' (' + fmt(h.wallArea) + ' sq ft at R-' + tr3(h.wallR) + ') + ceiling ' + fmt(h.UAc) + ' (' + fmt(h.floor) + ' sq ft at R-' + tr3(h.ceilR) + ') = ' + fmt(h.coef) + ' Btu/hr per °F, so ' + fmt(h.gross) + ' Btu/hr.'));
-        hn.appendChild($('div', 'ch-line', 'The sows and litters and the lights give back ' + fmt(h.qa) + ' Btu/hr (' + fmt(h.head) + ' head, ' + HEAT.lightsW + ' W per sq ft for the lights, motors and creep heat), so the heaters make up ' + fmt(h.need) + ' Btu/hr' + (h.need > 0 ? '' : ' (the room needs no heat at ' + fmt(h.designF) + ' °F)') + '; with the ' + tr3(h.safety) + ' safety factor the room needs ' + fmt(h.required) + ' Btu/hr from its heaters. Heat is needed below ' + fmt(h.balance, 1) + ' °F outside.'));
-        hn.appendChild($('div', 'ch-line ch-mute', 'A heater counts at ' + fmt(h.effPct) + '% of its rated input (the maker does not publish an output); a radiant tube’s rating is already a heat output. The ratings in the list are the makers’ published inputs. The piglets’ creep heaters and mats are not sized here; only the small allowance above counts their heat toward the room.'));
+        // laid out as a sum: each loss in Btu/hr at the design temperature, less what the room gives back
+        const dT = h.setF - h.designF, row = (label, value, cls) => { const r = $('div', 'ch-row' + (cls ? ' ' + cls : '')); r.appendChild($('span', 'ch-label', label)); r.appendChild($('span', 'ch-num', value)); hn.appendChild(r); };
+        hn.appendChild($('div', 'ch-head', 'Heat per room at ' + fmt(h.designF) + ' °F outside and ' + fmt(h.setF) + ' °F inside (Btu/hr)'));
+        row('Lost with the minimum ventilation air (' + fmt(h.minCfm) + ' CFM)', fmt(h.vent * dT));
+        row('Lost through the walls (' + fmt(h.wallArea) + ' sq ft at R-' + tr3(h.wallR) + ')', fmt(h.UAw * dT));
+        row('Lost through the ceiling (' + fmt(h.floor) + ' sq ft at R-' + tr3(h.ceilR) + ')', fmt(h.UAc * dT));
+        row('Given back by ' + fmt(h.head) + ' head, the lights and creep heat', '−' + fmt(h.qa));
+        row('Heaters must make up', fmt(h.need), 'ch-sum');
+        row('Heater capacity needed (with the ' + tr3(h.safety) + ' safety factor)', fmt(h.required), 'ch-need');
+        hn.appendChild($('div', 'ch-line', (h.need > 0 ? 'Heaters are only needed when it is colder than ' : 'No heater is needed: the room only needs heat when it is colder than ') + fmt(h.balance, 1) + ' °F outside.'));
+        hn.appendChild($('div', 'ch-line ch-mute', 'Each heater counts at ' + fmt(h.effPct) + '% of its rated input, because the maker does not publish an output (a radiant tube’s rating is already an output). This does not size the piglets’ heat lamps or mats.'));
       }
     }
     // the notes under a fan / inlet row: which curve is behind the numbers
