@@ -340,8 +340,10 @@ em{font-style:italic;color:var(--muted)}
 .cat-heat .ch-line+.ch-line{margin-top:5px}
 .cat-heat .ch-mute{color:var(--muted)}
 .cat-heat .ch-head{font-weight:700;margin-bottom:4px}
-.cat-heat .ch-row{display:flex;justify-content:space-between;gap:16px;max-width:560px}
-.cat-heat .ch-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cat-heat .ch-row{display:flex;gap:12px;max-width:640px}
+.cat-heat .ch-label{flex:1 1 auto;min-width:0}
+.cat-heat .ch-num{flex:0 0 82px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cat-heat .ch-cols{font-weight:700;color:var(--muted)}
 .cat-heat .ch-sum{border-top:1px solid var(--line);margin-top:3px;padding-top:3px}
 .cat-heat .ch-need{font-weight:700}
 .cat-heat .ch-row+.ch-line{margin-top:8px}
@@ -5180,11 +5182,11 @@ const VENT = (function () {
   function heaterToAdd(config, inst, limits, scenario) {
     const q = scenarioInputs(config, inst, scenario); if (!q.b.far) return null;
     const prop = computeSection(q.b, q.sp, inst.rows[scenario], limits), ex = computeSection(q.b, q.sp, inst.rows.existing, limits), h = prop.heat;
-    if (!(h && h.ready && h.required > 0)) return null;
+    if (!(h && h.ready && h.emptyRequired > 0)) return null;
     const seen = {}, sizes = [];
     (inst.rows.existing.heater || []).forEach((r, i) => { const rr = r && ex.rows.heater[i]; if (!(rr && num(r.qty) > 0 && rr.deliv > 0)) return; const key = [r.mfg, r.model, num(r.btu) || ''].join('|'); if (!seen[key]) { seen[key] = { name: r.model ? [r.mfg, r.model].filter(Boolean).join(' ') : fmt(num(r.btu)) + ' Btu/hr', deliv: rr.deliv }; sizes.push(seen[key]); } });
     const have = ex.totals.heater || 0; if (!sizes.length || !(have > 0)) return null;
-    const fromTable = (prop.totals.heater || 0) > h.required, need = Math.max(prop.totals.heater || 0, h.required);
+    const fromTable = (prop.totals.heater || 0) > h.emptyRequired, need = Math.max(prop.totals.heater || 0, h.emptyRequired);
     if (have >= need - 1e-9) return { covered: true, have, need, fromTable };
     const gap = need - have;
     return { have, need, fromTable, options: sizes.map(u => { const n = Math.ceil(gap / u.deliv - 1e-9); return { n, text: n + ' more ' + u.name + (n === 1 ? ' heater' : ' heaters') + ' in each room' }; }) };
@@ -5700,20 +5702,20 @@ const VENT = (function () {
       if (dpVel > 0 && damperUnit > 0) { damperNum = Math.max(1, Math.ceil(fanMin * FF / dpVel / damperUnit)); damperRows = [{ number: String(damperNum), lenFt: String(unitLen), widthIn: String(unitWid) }];
         const wallD = 2 * L, usedFt = (shutterNum + damperNum) * unitLen; if (wallD > 0 && usedFt > wallD) warn('Shutters and dampers: ' + shutterNum + ' shutters and ' + damperNum + ' dampers take about ' + Math.round(usedFt) + ' ft of sidewall but the barn has about ' + Math.round(wallD) + ' ft of it. Use taller units or add openings in the gable.'); }
     }
-    // --- heaters (a farrowing room): sized to the heat ONE room needs (Heating panel). A heater picked on the Proposed side is kept and only its count is worked out; otherwise the L.B. White Guardian 2.0 size with the
+    // --- heaters (a farrowing room): sized to the heat ONE EMPTY room needs (Heating panel). A heater picked on the Proposed side is kept and only its count is worked out; otherwise the L.B. White Guardian 2.0 size with the
     //     least heat over the need is taken (then the fewest heaters). A room that needs no heat at the winter design temperature gets none; a barn with no size or head count keeps what is typed. Not lockable. ---
     let heaterRows = null, heatInfo = null;
     if (isFar) {
       const hp = heatPlan(bSpec, { fanMax: 0 }, null), eff = bSpec.heat.effPct / 100, mineH = (pr.heater || []).find(r => r && (r.model || num(r.btu) > 0));
       if (hp && hp.ready) {
-        const need = hp.required;
-        if (!(need > 0)) { heaterRows = []; heatInfo = { w: false, s: 'Heaters: none needed — at ' + fmt(hp.designF) + ' °F outside the animals and lights give back all the heat the room loses with ' + fmt(hp.minCfm) + ' CFM of minimum ventilation (heat is needed below ' + fmt(hp.balance, 1) + ' °F).' }; }
+        const need = hp.emptyRequired;
+        if (!(need > 0)) { heaterRows = []; heatInfo = { w: false, s: 'Heaters: none needed — at ' + fmt(hp.designF) + ' °F outside even an empty room needs no heat with ' + fmt(hp.minCfm) + ' CFM of minimum ventilation (it needs heat below ' + fmt(hp.emptyBalance, 1) + ' °F).' }; }
         else {
           let pick = null;
           if (mineH) { const u = heaterUnit(mineH, eff); if (u.deliv > 0) pick = { r: clone(mineH), deliv: u.deliv, name: mineH.model ? [mineH.mfg, mineH.model].filter(Boolean).join(' ') : fmt(num(mineH.btu)) + ' Btu/hr heater', kept: true }; }
           if (!pick) (HEATERS['L.B. White'] || []).filter(h => /^Guardian 2\.0 /.test(h.m)).forEach(h => { const deliv = h.btu * (h.out ? 1 : eff), n = Math.ceil(need / deliv - 1e-9), over = n * deliv - need; if (!pick || over < pick.over - 1e-9 || (Math.abs(over - pick.over) <= 1e-9 && n < pick.n)) pick = { r: { mfg: 'L.B. White', model: h.m, qty: '', btu: '' }, deliv, over, n, name: 'L.B. White ' + h.m, kept: false }; });
           const n = Math.ceil(need / pick.deliv - 1e-9); pick.r.qty = String(n); pick.n = n; heaterRows = [pick.r];
-          heatInfo = { w: false, s: 'Heaters (each room): ' + n + '× ' + pick.name + ' = ' + fmt(n * pick.deliv) + ' Btu/hr to the room for the ' + fmt(need) + ' Btu/hr it needs (' + fmt(hp.need) + ' × ' + trim(hp.safety) + ' safety factor, at ' + fmt(hp.designF) + ' °F outside and ' + fmt(hp.setF) + ' °F inside)' + (pick.kept ? '; the heater you picked is kept and only the count is worked out' : '; the Guardian 2.0 size with the least heat over the need') + '. A heater is counted at ' + fmt(hp.effPct) + '% of its rated input (the maker publishes no output); the piglets’ creep heaters and mats are not sized. Every room gets the same.' };
+          heatInfo = { w: false, s: 'Heaters (each room): ' + n + '× ' + pick.name + ' = ' + fmt(n * pick.deliv) + ' Btu/hr to the room for the ' + fmt(need) + ' Btu/hr an empty room needs (' + fmt(hp.emptyNeed) + ' × ' + trim(hp.safety) + ' safety factor, at ' + fmt(hp.designF) + ' °F outside and ' + fmt(hp.setF) + ' °F inside; a full room of sows and litters needs ' + fmt(hp.required) + ')' + (pick.kept ? '; the heater you picked is kept and only the count is worked out' : '; the Guardian 2.0 size with the least heat over the need') + '. A heater is counted at ' + fmt(hp.effPct) + '% of its rated input (the maker publishes no output); the piglets’ creep heaters and mats are not sized. Every room gets the same.' };
         }
       }
     }
@@ -5966,7 +5968,7 @@ const VENT = (function () {
       if (s.status.cls === 'na') h += '<p class="rfind">No fans are recorded yet.</p>'; else if (!s.reasons.length) h += '<p class="rfind ok">Every goal is met and every part is big enough.</p>'; else h += '<ul class="rreasons">' + s.bullets.map(r => '<li>' + escH(r) + '</li>').join('') + '</ul>';
       if (s.missing.length) h += '<p class="rmiss">Not recorded, so not counted: ' + escH(s.missing.join(', ')) + '.</p>';
       { const hp = s.res.heat; if (b.isFar && hp && hp.ready) {
-          if (hp.required > 0) h += '<p class="rfind">Heat each room needs from its heaters: ' + fmt(hp.required) + ' Btu/hr at ' + fmt(hp.designF) + ' °F outside' + (s.res.totals.heater > 0 ? '; the heaters give ' + fmt(s.res.totals.heater) + ' Btu/hr.' : '; no heaters are recorded.') + '</p>';
+          if (hp.emptyRequired > 0) h += '<p class="rfind">Heat each room needs from its heaters: ' + fmt(hp.emptyRequired) + ' Btu/hr for an empty room at ' + fmt(hp.designF) + ' °F outside (' + fmt(hp.required) + ' once it is full of sows and litters)' + (s.res.totals.heater > 0 ? '; the heaters give ' + fmt(s.res.totals.heater) + ' Btu/hr.' : '; no heaters are recorded.') + '</p>';
           const sm = hp.summer; if (sm && sm.room != null) h += '<p class="rfind ' + (sm.hot ? 'warn' : 'ok') + '">Estimated room temperature at full ventilation: ' + fmt(sm.room, 1) + ' °F (' + fmt(sm.tin, 1) + ' °F air in, ' + fmt(sm.rise, 1) + ' °F rise); the goal is ' + fmt(sm.target) + ' °F or less.</p>'; } }
       h += '</div>'; });
     h += '</div>'; if (b.repairs) h += '<p class="rfind warn">' + b.repairs + ' equipment item' + (b.repairs > 1 ? 's are' : ' is') + ' flagged for repair or replacement.</p>';
@@ -6005,7 +6007,8 @@ const VENT = (function () {
       row('Calc. Static Pressure, in', fmt(ex.totals.spCalc, 3) + rangeNote(ex.ranges.spCalc), fmt(pr.totals.spCalc, 3) + rangeNote(pr.ranges.spCalc));
       if (isFar) {   // heating and the summer room temperature (per room): see heatPlan
         const hp = r => r.heat && r.heat.ready ? r.heat : null, tempCell = r => { const sm = hp(r) && hp(r).summer; return !sm ? '—' : sm.room == null ? '<span class="rnone">' + (sm.need === 'dry' ? 'needs the site’s design dry bulb' : 'no fans recorded') + '</span>' : fmt(sm.room, 1) + (sm.hot ? ' <span class="rflag">(too warm: goal ' + fmt(sm.target) + ' or less)</span>' : ' <span class="rok">(OK: goal ' + fmt(sm.target) + ' or less)</span>') + ' <span class="pmode">(' + fmt(sm.tin, 1) + ' air in' + (sm.src === 'leaving' ? ', leaving the cool cells' : ', design dry bulb') + ' + ' + fmt(sm.rise, 1) + ' rise)</span>'; };
-        row('Heat needed per room, Btu/hr (with safety factor)', hp(ex) ? fmt(hp(ex).required) : '—', hp(pr) ? fmt(hp(pr).required) : '—');
+        row('Heat needed per room, empty (heaters are sized on this), Btu/hr', hp(ex) ? fmt(hp(ex).emptyRequired) : '—', hp(pr) ? fmt(hp(pr).emptyRequired) : '—');
+        row('Heat needed per room, full of sows and litters, Btu/hr', hp(ex) ? fmt(hp(ex).required) : '—', hp(pr) ? fmt(hp(pr).required) : '—');
         row('Heater capacity per room, Btu/hr to the room', ex.totals.heater > 0 ? fmt(ex.totals.heater) : '<span class="rnone">none</span>', pr.totals.heater > 0 ? fmt(pr.totals.heater) : '<span class="rnone">none</span>');
         row('Estimated room temperature at max ventilation, °F', tempCell(ex), tempCell(pr));
       }
@@ -6258,7 +6261,7 @@ const VENT = (function () {
         soffit: isFar ? 'whole-barn min-vent flow (rooms × room min fans)' : 'inlet capacity' + ffText, shutter: isFar ? 'inlet capacity' + ffText : 'max-vent fan flow' + ffText }[k]);
       // positive: inlets carry ALL the supply air (max-vent flow, no oversizing); the shutter of a farrowing room is held to the inlet flow (no oversizing) and it has no damper
       const basisPos = k => ({ inlet: isFar ? 'room max-vent fan flow' : 'max-vent fan flow', coolCell: basisNeg('coolCell'), filter: basisNeg('filter'), shutter: isFar ? 'inlet capacity' : 'max-vent fan flow' + ffText, damper: 'min-vent fan flow' + ffText }[k]);
-      const basis = k => { if (k === 'heater') return 'the heat one room needs at the winter design temperature × the heater safety factor (Btu/hr, not CFM)'; if (reqsOf(inst) && reqsOf(inst)[k]) return 'typed for this barn'; const bs = []; sections.forEach(([label, res]) => { if (!res.checks[k]) return; const t = res.mode === POS ? basisPos(k) : basisNeg(k); if (bs.indexOf(t) < 0) bs.push(t); }); return bs.join(' / '); };
+      const basis = k => { if (k === 'heater') return 'the heat one empty room needs at the winter design temperature × the heater safety factor (Btu/hr, not CFM)'; if (reqsOf(inst) && reqsOf(inst)[k]) return 'typed for this barn'; const bs = []; sections.forEach(([label, res]) => { if (!res.checks[k]) return; const t = res.mode === POS ? basisPos(k) : basisNeg(k); if (bs.indexOf(t) < 0) bs.push(t); }); return bs.join(' / '); };
       push(...head(['Check', 'Requirement is'].concat(sections.length === 2 ? ['As installed: capacity, CFM', 'Requirement, CFM', 'Status'] : []).concat(['Proposed: capacity, CFM', 'Requirement, CFM', 'Status'])));
       CHECKS.forEach(([k, l]) => {
         if (!sections.some(([label, res]) => res.checks[k])) return;   // a check neither scenario has is not listed
@@ -6281,8 +6284,10 @@ const VENT = (function () {
         HR('Walls', h => T(HEAT_ENV.wall[h.wall].name)); HR('Wall R-value', h => R(h.wallR, 1)); HR('Exposed wall, %', h => R(h.extPct, 0)); HR('Ceiling', h => T(HEAT_ENV.ceiling[h.ceiling].name)); HR('Ceiling R-value', h => R(h.ceilR, 1));
         HR('Room set point, °F', h => R(h.setF, 0)); HR('Winter design temperature, °F', h => R(h.designF, 0)); HR('Minimum ventilation for heating, CFM', h => R(h.minCfm, 0));
         HR('Heat loss: ventilation, Btu/hr per °F', h => R(h.vent, 0)); HR('Heat loss: walls, Btu/hr per °F', h => R(h.UAw, 0)); HR('Heat loss: ceiling, Btu/hr per °F', h => R(h.UAc, 0)); HR('Heat loss coefficient, Btu/hr per °F', h => R(h.coef, 0));
-        HR('Heat loss at the design temperature, Btu/hr', h => R(h.gross, 0)); HR('Heat given by the animals and lights, Btu/hr', h => R(h.qa, 0)); HR('Outdoor temperature below which heat is needed, °F', h => R(h.balance, 1));
-        HR('Heat the heaters must make up, Btu/hr', h => R(h.need, 0)); HR('Safety factor', h => R(h.safety, 2)); HR('Heater capacity required, Btu/hr to the room', h => R(h.required, 0)); HR('A heater counts at, % of its rated input', h => R(h.effPct, 0));
+        HR('Heat loss at the design temperature, Btu/hr', h => R(h.gross, 0)); HR('Heat given by the lights (empty room), Btu/hr', h => R(h.lights, 0)); HR('Heat given by the sows, litters and lights (full room), Btu/hr', h => R(h.qa, 0));
+        HR('Outdoor temperature below which an empty room needs heat, °F', h => R(h.emptyBalance, 1)); HR('Outdoor temperature below which a full room needs heat, °F', h => R(h.balance, 1));
+        HR('Heat the heaters must make up, empty room, Btu/hr', h => R(h.emptyNeed, 0)); HR('Heat the heaters must make up, full room, Btu/hr', h => R(h.need, 0)); HR('Safety factor', h => R(h.safety, 2));
+        HR('Heater capacity required, empty room (heaters are sized on this), Btu/hr', h => R(h.emptyRequired, 0)); HR('Heater capacity required, full room, Btu/hr', h => R(h.required, 0)); HR('A heater counts at, % of its rated input', h => R(h.effPct, 0));
         HR('Heater capacity recorded, Btu/hr to the room', (h, res) => R(res.totals.heater, 0));
         HR('Room temperature goal, °F', h => R(h.summer.target, 0)); HR('Air entering the room at max ventilation, °F', h => h.summer.tin != null ? R(h.summer.tin, 1) : T(h.summer.need === 'dry' ? 'needs the site’s design dry bulb' : '—'));
         HR('Air entering the room comes from', h => T(h.summer.src === 'leaving' ? 'the cool cells (leaving air)' : h.summer.src === 'dry' ? 'the design dry bulb' + (h.summer.coolCells ? ' (cool cells not counted: no wet bulb)' : '') : '—'));
@@ -6474,6 +6479,7 @@ const VENT = (function () {
        heat loss coefficient (Btu/hr per °F) = 1.08 x minimum ventilation CFM + walls (exposed area / R) + ceiling (floor area / R)
        animal heat = head x sensible heat of a lactating sow and litter at the set point + the lights, motors and creep heat (0.3 W per sq ft)
        balance outdoor temperature = set point - animal heat / coefficient;   heat needed at the winter design temperature = coefficient x (balance - design), never below 0
+       the above is the FULL room; an EMPTY room has only the lights: need = max(0, coefficient x (set point - design) - light heat). Heaters are sized on the EMPTY room.
        heater capacity required = heat needed x the heater safety factor (JEG's usual 10 % margin, the Filter Oversizing default); a heater delivers its input x the output share (the workbook's 90 % heater efficiency)
      The envelope is picked, not typed: the ceiling is well or poorly insulated and the exposed wall is solid or a curtain, each with an R-value shown and open to a typed one. The R-values are assumptions
      (solid wall R-19 and well insulated ceiling R-30 are the workbook's; poorly insulated R-10 is the lowest level in the Michigan State E1760 comparison; a curtain R-1 is a single-layer estimate, no published
@@ -6518,7 +6524,9 @@ const VENT = (function () {
     if (!(floor > 0 && Ht > 0 && head > 0)) return { ready: false };
     const wallArea = 2 * (L + W) * Ht * H.extPct / 100, UAw = wallArea / H.wallR, UAc = floor / H.ceilR, minCfm = H.minCfmPig * head, vent = 1.08 * minCfm, coef = vent + UAw + UAc;
     const lights = HEAT.lightsW * floor * 3.412, qa = head * sowSensible(H.setF) + lights, balance = H.setF - qa / coef, gross = coef * (H.setF - H.designF), need = Math.max(0, coef * (balance - H.designF)), required = need * H.safety;
-    const p = { ready: true, head, floor, wallArea, UAw, UAc, minCfm, vent, coef, lights, qa, balance, gross, need, required, setF: H.setF, designF: H.designF, safety: H.safety, wallR: H.wallR, ceilR: H.ceilR, wall: H.wall, ceiling: H.ceiling, extPct: H.extPct, effPct: H.effPct, summer: null };
+    // an EMPTY room (warmed before the sows and litters are in, minimum ventilation still running): only the lights give heat back. Heaters are sized on this; `need` / `required` above are the FULL room
+    const emptyNeed = Math.max(0, gross - lights), emptyRequired = emptyNeed * H.safety, emptyBalance = H.setF - lights / coef;
+    const p = { ready: true, emptyNeed, emptyRequired, emptyBalance, head, floor, wallArea, UAw, UAc, minCfm, vent, coef, lights, qa, balance, gross, need, required, setF: H.setF, designF: H.designF, safety: H.safety, wallR: H.wallR, ceilR: H.ceilR, wall: H.wall, ceiling: H.ceiling, extPct: H.extPct, effPct: H.effPct, summer: null };
     // summer: the incoming air is what leaves the cool cells (else the design dry bulb); the walls see the dry bulb, the ceiling the incoming air (the workbook's attic treatment, without its 3 F preheat)
     const dry = b.designDryF != null ? b.designDryF : null, hasLeave = !!(cool && cool.leaving != null), tin = hasLeave ? cool.leaving : dry;
     const target = H.heatStressF - H.marginF;
@@ -6536,9 +6544,12 @@ const VENT = (function () {
     ['Heating: room set point / winter design temperature, °F', h => ({ text: fmt(h.setF) + ' / ' + fmt(h.designF) })],
     ['Heating: minimum ventilation, CFM', h => ({ num: h.minCfm, d: 0, note: fmt(h.minCfm / h.head, 1) + ' per pig' })],
     ['Heating: heat loss, Btu/hr per °F (ventilation + walls + ceiling)', h => ({ num: h.coef, d: 0, note: fmt(h.vent) + ' + ' + fmt(h.UAw) + ' + ' + fmt(h.UAc) })],
-    ['Heating: heat given by the animals and lights, Btu/hr', h => ({ num: h.qa, d: 0 })],
-    ['Heating: heat the heaters must make up, Btu/hr', h => ({ num: h.need, d: 0 })],
-    ['Heating: heater capacity required, Btu/hr to the room', h => ({ num: h.required, d: 0, note: '× ' + fmt(h.safety, 2) + ' safety factor' })],
+    ['Heating: heat given by the lights (empty room), Btu/hr', h => ({ num: h.lights, d: 0 })],
+    ['Heating: heat given by the sows, litters and lights (full room), Btu/hr', h => ({ num: h.qa, d: 0 })],
+    ['Heating: heat to make up, empty room, Btu/hr', h => ({ num: h.emptyNeed, d: 0 })],
+    ['Heating: heat to make up, full room, Btu/hr', h => ({ num: h.need, d: 0 })],
+    ['Heating: heater capacity required, empty room (heaters are sized on this), Btu/hr', h => ({ num: h.emptyRequired, d: 0, note: '× ' + fmt(h.safety, 2) + ' safety factor' })],
+    ['Heating: heater capacity required, full room, Btu/hr', h => ({ num: h.required, d: 0, note: '× ' + fmt(h.safety, 2) + ' safety factor' })],
     ['Heating: a heater counts at, % of its rated input', h => ({ num: h.effPct, d: 0 })],
     ['Room temperature goal, °F', h => h.summer ? ({ num: h.summer.target, d: 0, note: fmt(h.summer.heatStressF) + ' heat stress − ' + fmt(h.summer.marginF) + ' margin' }) : ({ text: '—' })]
   ];
@@ -6693,7 +6704,7 @@ const VENT = (function () {
       : { inlet: suff(T.inlet, T.fanMin), inletFilter: suff(T.inletFilter, T.inlet * FF), coolCell: suff(T.coolCell, T.fanMax * FF), filter: suff(T.filter, T.fanMax * FF), soffit: suff(T.soffit, T.inlet * FF), shutter: suff(T.shutter, T.fanMax * FF) };
     // A COMBINED barn (see COMBO): the shared tables carry the air of all three areas. The farrowing rooms' cool cells and filter bank are held to every area's max-vent flow x FF added up (its own rooms
     // count R times) and its soffit to every area's min-vent flow added up; the wean and isolation rooms do not judge the shared tables at all (the farrowing rooms do).
-    if (b.far) { out.totals.heater = htTot; out.heat = heatPlan(b, T, null); if (out.heat && out.heat.ready && htTot > 0 && out.heat.required > 0) out.checks.heater = suff(htTot, out.heat.required); }   // (the summer part is worked out once the cool cells' leaving air is known, below)
+    if (b.far) { out.totals.heater = htTot; out.heat = heatPlan(b, T, null); if (out.heat && out.heat.ready && htTot > 0 && out.heat.emptyRequired > 0) out.checks.heater = suff(htTot, out.heat.emptyRequired); }   // (the summer part is worked out once the cool cells' leaving air is known, below)
     if (b.combo && b.combo.shared) COMBO_SHARED.forEach(k => { delete out.checks[k]; });
     else if (b.combo && b.combo.others) {
       const sumMax = T.fanMax * R + b.combo.others.fanMax, sumMin = T.fanMin * R + b.combo.others.fanMin;
@@ -7104,7 +7115,7 @@ const VENT = (function () {
       box('effPct', 'Heater Output', '% of input', HEAT.effPct, 'How much of a heater’s rated input reaches the room (' + HEAT.effPct + ' % is the heater efficiency in JEG’s workbook; the maker does not publish an output). A radiant tube’s rating is already a heat output and is not reduced.');
       box('marginF', 'Heat Stress Margin', '°F', HEAT.marginF, 'How far below the sow’s heat stress temperature (' + HEAT.heatStressF + ' °F) the summer room temperature should stay. The goal is ' + (HEAT.heatStressF - HEAT.marginF) + ' °F with the default ' + HEAT.marginF + ' °F.');
       p.appendChild(g);
-      p.appendChild($('p', 'bld-note', 'The heat the room loses (through the walls, the ceiling and the minimum ventilation) sets how many Btu/hr the heaters must give, shown under the Heaters table. The same envelope and the site’s design dry bulb and wet bulb give the estimated room temperature at max ventilation in the Results. Solid wall R-' + HEAT_ENV.wall.solid.r + ' and well insulated ceiling R-' + HEAT_ENV.ceiling.well.r + ' are the workbook’s; poorly insulated R-' + HEAT_ENV.ceiling.poor.r + ' is the lowest level in the Michigan State comparison; the curtain figure (R-' + HEAT_ENV.wall.curtain.r + ') is an estimate. Type your own R-value if you have one.'));
+      p.appendChild($('p', 'bld-note', 'The heat the room loses (through the walls, the ceiling and the minimum ventilation) sets how many Btu/hr the heaters must give an empty room, shown under the Heaters table. The same envelope and the site’s design dry bulb and wet bulb give the estimated room temperature at max ventilation in the Results. Solid wall R-' + HEAT_ENV.wall.solid.r + ' and well insulated ceiling R-' + HEAT_ENV.ceiling.well.r + ' are the workbook’s; poorly insulated R-' + HEAT_ENV.ceiling.poor.r + ' is the lowest level in the Michigan State comparison; the curtain figure (R-' + HEAT_ENV.wall.curtain.r + ') is an estimate. Type your own R-value if you have one.'));
       return p;
     }
     // The note at the top of every area of a combined barn: what is shared and where it is entered
@@ -7427,7 +7438,7 @@ const VENT = (function () {
           body.appendChild($('span', 'ca-label', 'To add'));
           if (r.covered) body.appendChild($('b', 'ca-opt', 'nothing, the existing heaters already cover it'));
           else r.options.forEach((o, i) => { if (i) body.appendChild($('span', 'ca-or', 'or')); body.appendChild($('b', 'ca-opt', o.text)); });
-          body.appendChild($('span', 'ca-sub', 'existing heaters give ' + fmt(r.have) + ' of the ' + fmt(r.need) + ' Btu/hr to the room that the ' + (r.fromTable ? 'proposed heaters give' : 'room needs') + ' (per room: every room gets the same)'));
+          body.appendChild($('span', 'ca-sub', 'existing heaters give ' + fmt(r.have) + ' of the ' + fmt(r.need) + ' Btu/hr to the room that the ' + (r.fromTable ? 'proposed heaters give' : 'empty room needs') + ' (per room: every room gets the same)'));
           return;
         }
         if (r.covered) { body.appendChild($('span', 'ca-label', 'To add')); body.appendChild($('b', 'ca-opt', 'nothing, the existing ' + CATS[ck].title.toLowerCase() + (/s$/i.test(CATS[ck].title) ? ' already cover it' : ' already covers it'))); }
@@ -7469,23 +7480,26 @@ const VENT = (function () {
       { const chip = RES[sec + '.chk.heater']; if (chip && !res.checks.heater) { const st = chip.querySelector('.chip-status'); st.textContent = T.heater > 0 ? '—' : 'none'; ['ok', 'warn', 'bad'].forEach(c => chip.classList.remove(c)); chip.classList.add('na'); chip.title = ''; } }
       const hn = RES[sec + '.heatnote']; if (hn) { hn.hidden = !(h && h.ready); hn.textContent = ''; }
       if (!h || !h.ready) { set('heatNeed', '—'); sub('heatNeed', 'enter the room size and the head count'); set('roomTemp', '—'); sub('roomTemp', ''); return; }
-      set('heatNeed', fmt(h.required)); sub('heatNeed', fmt(h.need) + ' Btu/hr × ' + tr3(h.safety) + ' safety factor, at ' + fmt(h.designF) + ' °F outside and ' + fmt(h.setF) + ' °F inside');
+      set('heatNeed', fmt(h.emptyRequired)); sub('heatNeed', 'empty room at ' + fmt(h.designF) + ' °F outside, ' + fmt(h.setF) + ' °F inside, ' + tr3(h.safety) + ' safety factor · ' + fmt(h.required) + ' once it is full of sows and litters');
       const sm = h.summer;
       set('roomTemp', sm.room != null ? fmt(sm.room, 1) : '—');
       sub('roomTemp', sm.room != null ? 'air in ' + fmt(sm.tin, 1) + ' °F (' + (sm.src === 'leaving' ? 'leaving the cool cells' : 'design dry bulb' + (sm.coolCells ? '; cool cells not counted, no wet bulb' : '')) + ') + ' + fmt(sm.rise, 1) + ' °F rise · goal ' + fmt(sm.target) + ' °F or less · ' + (sm.hot ? 'too warm' : 'within the goal')
         : sm.need === 'dry' ? 'enter the site’s design dry bulb (and wet bulb, for the cool cells) in the factor box' : 'no fans recorded', sm.room != null ? 'range-' + (sm.hot ? 'high' : 'ok') : '');
       if (hn) {
-        // laid out as a sum: each loss in Btu/hr at the design temperature, less what the room gives back
-        const dT = h.setF - h.designF, row = (label, value, cls) => { const r = $('div', 'ch-row' + (cls ? ' ' + cls : '')); r.appendChild($('span', 'ch-label', label)); r.appendChild($('span', 'ch-num', value)); hn.appendChild(r); };
+        // laid out as a sum, side by side: the EMPTY room (what the heaters are sized on) and the FULL room
+        const dT = h.setF - h.designF, row = (label, empty, full, cls) => { const r = $('div', 'ch-row' + (cls ? ' ' + cls : '')); r.appendChild($('span', 'ch-label', label)); r.appendChild($('span', 'ch-num', empty)); r.appendChild($('span', 'ch-num', full)); hn.appendChild(r); };
         hn.appendChild($('div', 'ch-head', 'Heat per room at ' + fmt(h.designF) + ' °F outside and ' + fmt(h.setF) + ' °F inside (Btu/hr)'));
-        row('Lost with the minimum ventilation air (' + fmt(h.minCfm) + ' CFM)', fmt(h.vent * dT));
-        row('Lost through the walls (' + fmt(h.wallArea) + ' sq ft at R-' + tr3(h.wallR) + ')', fmt(h.UAw * dT));
-        row('Lost through the ceiling (' + fmt(h.floor) + ' sq ft at R-' + tr3(h.ceilR) + ')', fmt(h.UAc * dT));
-        row('Given back by ' + fmt(h.head) + ' head, the lights and creep heat', '−' + fmt(h.qa));
-        row('Heaters must make up', fmt(h.need), 'ch-sum');
-        row('Heater capacity needed (with the ' + tr3(h.safety) + ' safety factor)', fmt(h.required), 'ch-need');
-        hn.appendChild($('div', 'ch-line', (h.need > 0 ? 'Heaters are only needed when it is colder than ' : 'No heater is needed: the room only needs heat when it is colder than ') + fmt(h.balance, 1) + ' °F outside.'));
-        hn.appendChild($('div', 'ch-line ch-mute', 'Each heater counts at ' + fmt(h.effPct) + '% of its rated input, because the maker does not publish an output (a radiant tube’s rating is already an output). This does not size the piglets’ heat lamps or mats.'));
+        const both = (label, v) => row(label, fmt(v), fmt(v));
+        row('', 'Empty room', 'Full room', 'ch-cols');
+        both('Lost with the minimum ventilation air (' + fmt(h.minCfm) + ' CFM)', h.vent * dT);
+        both('Lost through the walls (' + fmt(h.wallArea) + ' sq ft at R-' + tr3(h.wallR) + ')', h.UAw * dT);
+        both('Lost through the ceiling (' + fmt(h.floor) + ' sq ft at R-' + tr3(h.ceilR) + ')', h.UAc * dT);
+        row('Given back by the lights (and by ' + fmt(h.head) + ' head when full)', '−' + fmt(h.lights), '−' + fmt(h.qa));
+        row('Heaters must make up', fmt(h.emptyNeed), fmt(h.need), 'ch-sum');
+        row('Heater capacity needed (with the ' + tr3(h.safety) + ' safety factor)', fmt(h.emptyRequired), fmt(h.required), 'ch-need');
+        row('Heat is needed when it is colder outside than, °F', fmt(h.emptyBalance, 0), fmt(h.balance, 0));
+        hn.appendChild($('div', 'ch-line', 'Heaters are sized for the empty room, because a room is warmed before the sows and litters are there to give off heat.'));
+        hn.appendChild($('div', 'ch-line ch-mute', 'Each heater counts at ' + fmt(h.effPct) + '% of its rated input, because the maker does not publish an output (a radiant tube’s rating is already an output). The empty room assumes the minimum ventilation is still running. This does not size the piglets’ heat lamps or mats.'));
       }
     }
     // the notes under a fan / inlet row: which curve is behind the numbers
@@ -8206,7 +8220,7 @@ const SHELL = (function () {
     ['Start a site.', 'Press “+ New site”. Say whether it is an Existing site (already built: you record what is there, then size a remodel) or a Proposed site (a new design), a sow or finishing site, and positive or negative pressure. Add the name, client and job number, and how many barns of each type.'],
     ['Fill in each barn.', 'Each kind of barn has a tab (Gestation, Breeding, Farrowing and so on). Enter the building: length, width, height and the head it holds. A barn with a peaked ceiling is set to Gable under Ceiling: the height box then means the sidewall height and you add the ridge height, and the air volume and air speed use the average of the two. Under Inlet Throw, Jet Spread and Inlets Throw you can tell the app how far your ceiling inlets throw their air (15 ft to each side is assumed) and how wide the jet spreads (12.5° each side). Inlets Throw starts at From the inlet model: every inlet in the list is tagged one-way, two-way or four-way, and a barn with a one-way inlet (the AP ACI-1-2500) is planned with its inlets throwing one way, otherwise to both sides; pick Both sides or One side there to decide it yourself. Under each Inlets table it then shows how many rows of inlets the barn needs, how far apart they are across the barn and along it, and how wide the jet is where it meets the next row. On the as-installed side, type the rows of inlets and the inlets per row you counted in the barn under its Inlets table (fill in one and the other comes from the table; leave both blank for the estimate) and the layout lines use what you counted. The Proposed side has the same two boxes for the layout you plan; they change only the layout lines, because Recommend sizing sizes that table from the throw and the air. A farrowing barn is entered for one room, with the number of rooms. A Combined barn is farrowing rooms plus an optional wean room and isolation room that share the hallway, the cool cells and the filter bank.'],
     ['Record what is installed.', 'On an existing site, enter each fan, inlet, inlet filter, cool cell, filter bank, soffit and shutter under Existing. Type the make or model off the tag and the picker finds it, then add the quantity and sizes. Mark each one Working, Needs repair or Not working, and add a photo if you want one.'],
-    ['Heat a farrowing room.', 'A farrowing barn has a Heating panel and a Heaters table. In the panel, pick the Walls (solid wall or curtain) and the Ceiling (well insulated or poorly insulated); each shows its R-value, which you can overwrite. The set point, the winter design temperature, the minimum ventilation for heat, the heater safety factor (1.1 = 10% extra) and how much of a heater’s rated input reaches the room (90%) start at JEG’s workbook values. The Results then show the heat one room needs (Btu/hr), and the Heaters table says whether the heaters recorded are enough. Pick a heater from the list or type its input Btu/hr. Recommend sizing picks heaters for the proposed side. The same walls and ceiling, with the design dry bulb and wet bulb in the factor box, give the Estimated Room Temp at max ventilation, which is compared with a goal of 72 °F (the 75 °F heat stress temperature less a 3 °F margin). Every table carries a tag: “Per room” means type one room’s worth (fans, inlets, inlet filters, shutters and heaters), “Whole barn” means the equipment is for the whole building (cool cells, filter bank and soffit).'],
+    ['Heat a farrowing room.', 'A farrowing barn has a Heating panel and a Heaters table. In the panel, pick the Walls (solid wall or curtain) and the Ceiling (well insulated or poorly insulated); each shows its R-value, which you can overwrite. The set point, the winter design temperature, the minimum ventilation for heat, the heater safety factor (1.1 = 10% extra) and how much of a heater’s rated input reaches the room (90%) start at JEG’s workbook values. The Results then show the heat one room needs (Btu/hr) when it is empty, before the sows and litters are there to give off heat; the figure for a full room is beside it under the Heaters table. The heaters recorded are checked against the empty room. Pick a heater from the list or type its input Btu/hr. Recommend sizing picks heaters for the proposed side. The same walls and ceiling, with the design dry bulb and wet bulb in the factor box, give the Estimated Room Temp at max ventilation, which is compared with a goal of 72 °F (the 75 °F heat stress temperature less a 3 °F margin). Every table carries a tag: “Per room” means type one room’s worth (fans, inlets, inlet filters, shutters and heaters), “Whole barn” means the equipment is for the whole building (cool cells, filter bank and soffit).'],
     ['Design the proposed side.', 'Type what you plan to put in, or press “✨ Recommend sizing” and the app sizes the whole barn to its goals. Then change anything you like. If there is no wall left to add more of a table, press 🔓 Lock on it: Recommend sizing keeps it as typed, works out the pressure it needs and sizes the rest around it.'],
     ['Read the results.', 'Each barn is compared with its goals (open “Targets” to change them for that barn). The checks say Sufficient or Insufficient, and “To add” under a proposed table says how much more to buy. A cool cell pad that runs too fast is flagged. The fan factor and static pressure are yours to set; the app calculates them until you type your own.'],
     ['Make a report.', 'Press “🖨 Report / PDF”. The Summary is plain words and charts, a good one to give the client. “Summary and technical details” adds the numbers, assumptions and equipment behind the charts. Then print it or save it as a PDF.'],
