@@ -542,7 +542,7 @@ table.stg-table{border-collapse:collapse;font-size:12.5px;font-variant-numeric:t
 .rpt-meta td{padding:3px 16px 3px 0;color:var(--ink);width:25%}
 .pbarn{margin-bottom:16px;page-break-inside:avoid}
 .pbarn h2{font-family:var(--font-heading);font-size:15px;color:var(--brand);margin:14px 0 3px;border-bottom:1px solid var(--line);padding-bottom:3px}
-.pbadge{font-size:10px;font-weight:700;color:var(--accent-700);border:1px solid var(--accent);border-radius:999px;padding:1px 7px;vertical-align:middle;margin-left:6px}
+.pbadge{font-size:10px;font-weight:700;color:var(--accent-700);border:1px solid var(--accent);border-radius:999px;padding:1px 7px;vertical-align:middle;margin-left:6px;white-space:nowrap}
 .pbuild{font-size:12px;color:#333;margin:0 0 8px}
 table.ptab{width:100%;border-collapse:collapse;font-size:11.5px;margin:6px 0 10px}
 table.ptab th,table.ptab td{border:1px solid #9aa6b0;padding:4px 7px;text-align:left;vertical-align:top}
@@ -735,8 +735,6 @@ table.pcond td.lcol{white-space:normal}
 @media(max-width:560px){.setup-fields{grid-template-columns:1fr}.su-field:first-child{grid-column:auto}}
 .rstg-chart{margin:8px 0;max-width:720px}
 .rstg-chart svg{display:block;width:100%;height:auto}
-.rstg-side{page-break-inside:avoid;break-inside:avoid;max-width:720px}
-.rstg-side svg{display:block;width:100%;height:auto}
 table.ptab.rstg-tab{font-size:10px}
 table.ptab.rstg-tab th,table.ptab.rstg-tab td{padding:2px 5px}
 table.ptab.rstg-tab td.lcol,table.ptab.rstg-tab th.lcol{width:auto}
@@ -6516,40 +6514,21 @@ const VENT = (function () {
       h += '</div></div>'; });
     return h + '</div><h2 class="rh2">How to read the charts</h2>' + legendSvg() + (extra || '') + '</div>';
   }
-  // the stages of one side as a chart: a bar for each stage (its airflow), where it starts, the step up from the one before, and under the bar which fans run
-  function stageLadderSvg(side, yMax) {
-    const W = 720, row = 30, H = side.stages.length * row + 18, X0 = 132, X1 = 600, w = v => Math.max(1, v / yMax * (X1 - X0 - 70));
-    let g = '<svg class="rstg-ladder" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Airflow and fans of each stage" font-family="Segoe UI, Arial, sans-serif" font-size="11"><g font-size="10" fill="#5b6b78"><text x="0" y="10">Stage</text><text x="50" y="10">From outdoor °F</text><text x="' + X0 + '" y="10">Airflow (CFM) and fans running</text><text x="' + (W - 2) + '" y="10" text-anchor="end">Step up</text></g>';
-    side.stages.forEach((st, i) => {
-      const y = 18 + i * row, red = st.jump != null && st.jump >= 99.5;
-      g += '<line x1="0" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="#e3e8ee"/><text x="4" y="' + (y + 13) + '" font-weight="700" fill="#2b3b43">' + (i + 1) + '</text>';
-      g += '<text x="50" y="' + (y + 13) + '" fill="#2b3b43">' + (i === 0 ? (side.stages.length > 1 && side.stages[1].fromF != null ? 'below ' + fmt(side.stages[1].fromF) : '—') : st.fromF == null ? '—' : fmt(st.fromF)) + '</text>';
-      g += '<rect x="' + X0 + '" y="' + (y + 4) + '" width="' + w(st.cfm).toFixed(1) + '" height="11" rx="2" fill="#36BAF2"/><text x="' + (X0 + w(st.cfm) + 6).toFixed(1) + '" y="' + (y + 13) + '" fill="#2b3b43">' + fmt(st.cfm) + (st.pct != null ? ' (' + fmt(st.pct) + '%)' : '') + '</text>';
-      g += '<text x="' + X0 + '" y="' + (y + 26) + '" font-size="10" fill="#5b6b78">' + escH(stageFanList(side, st).replace(/ Three Phase/g, '')) + (st.hours != null ? ' · ' + fmt(st.hours) + ' h a year' : '') + '</text>';
-      g += '<text x="' + (W - 2) + '" y="' + (y + 13) + '" text-anchor="end" fill="' + (red ? RC.bad : '#2b3b43') + '"' + (red ? ' font-weight="700"' : '') + '>' + (st.jump == null ? '—' : (st.jump < 0 ? '−' : '+') + fmt(Math.abs(st.jump)) + '%') + '</text>';
-    });
-    return g + '</svg>';
-  }
-  // the fan staging pages of a barn: the curve, the yearly fan electricity and the stages of each side
+  // the fan staging page of a barn: the curve and the yearly fan electricity (the stage lists are in the detailed report: stagingTechHtml)
   function stagingReportHtml(b, head) {
     const plan = b.staging; if (!plan) return '';
     const have = b.scn.filter(s => plan.sides[s.key] && plan.sides[s.key].ready); if (!have.length) return '';
     const view = Object.assign({}, plan, { sides: have.reduce((o, s) => (o[s.key] = plan.sides[s.key], o), {}) });
     let h = '<div class="rbarn rstage">' + (head || '') + '<h2 class="rh2 rb-t">' + escH(b.title) + ': fan staging' + (b.isFar ? ' <span class="pbadge">per room</span>' : '') + '</h2><p class="pbuild">' + escH(stagingAssumptions(plan)) + '</p>';
-    const svg = stagingChartSvg(view);
+    const svg = stagingChartSvg(view, 'As installed');
     if (svg) h += '<div class="rstg-chart">' + svg + '</div>';
     if (plan.curve) {
       h += '<h3 class="rh3">Fan electricity in a typical year' + (b.isFar ? ' (whole building)' : '') + '</h3>';
       have.forEach(s => { const side = plan.sides[s.key]; h += '<p class="rfind"><b>' + escH(s.label) + ':</b> ' + fmt(side.kwh * plan.rooms) + ' kWh, $' + fmt(side.cost * plan.rooms) + ' a year, averaging ' + fmt(side.cfmPerW, 1) + ' CFM per watt.</p>'; });
-      const sv = have.length > 1 ? stagingSavings(plan) : null; if (sv) h += '<p class="rfind">' + escH(savingsText(plan, sv)) + '</p>';
+      const sv = have.length > 1 ? stagingSavings(plan) : null; if (sv) h += '<p class="rfind">' + escH(savingsText(plan, sv, 'as-installed')) + '</p>';
       h += '<p class="rleg">Fan electricity only (no heating fuel). Dashed line on the chart: the airflow the room needs at each outdoor temperature.</p>';
     }
-    const yMax = Math.max(1, ...have.map(s => Math.max(...plan.sides[s.key].stages.map(x => x.cfm))));
-    have.forEach(s => { const side = plan.sides[s.key];
-      h += '<div class="rstg-side"><h3 class="rh3">' + escH(s.label) + ': stages</h3>' + stageLadderSvg(side, yMax);
-      const notes = stagingNotes(side); if (notes.length) h += '<p class="rleg">' + notes.map(escH).join(' ') + '</p>';
-      h += '</div>';
-    });
+    if (have.some(s => plan.sides[s.key].off)) h += '<p class="rleg">' + escH(COUNTS_OFF) + '</p>';   // it changes the electricity shown here
     return h + '</div>';
   }
   // the same stages as numbers, for the technical details of the full report
@@ -6558,8 +6537,9 @@ const VENT = (function () {
     let h = '';
     have.forEach(([key, label]) => { const side = plan.sides[key];
       h += '<table class="ptab rstg-tab"><thead><tr><th class="lcol">' + escH(label) + ': stage</th><th>Fans running</th><th>CFM</th><th>% of max</th><th>Step up</th><th>From outdoor °F</th><th>Hours / yr</th><th>kW</th></tr></thead><tbody>';
-      side.stages.forEach((st, i) => { h += '<tr><td class="lcol">' + (i + 1) + '</td><td>' + escH(stageFanList(side, st)) + '</td><td>' + fmt(st.cfm) + '</td><td>' + (st.pct == null ? '—' : fmt(st.pct) + '%') + '</td><td>' + (st.jump == null ? '—' : (st.jump < 0 ? '−' : '+') + fmt(Math.abs(st.jump)) + '%') + '</td><td>' + (i === 0 ? (side.stages.length > 1 && side.stages[1].fromF != null ? 'below ' + fmt(side.stages[1].fromF) : '—') : st.fromF == null ? '—' : fmt(st.fromF)) + '</td><td>' + (st.hours == null ? '—' : fmt(st.hours)) + '</td><td>' + fmt(st.watts / 1000, 1) + '</td></tr>'; });
+      side.stages.forEach((st, i) => { h += '<tr><td class="lcol">' + (i + 1) + '</td><td>' + escH(stageFanList(side, st)) + '</td><td>' + fmt(st.cfm) + '</td><td>' + (st.pct == null ? '—' : fmt(st.pct) + '%') + '</td><td>' + (st.jump == null ? '—' : (st.jump < 0 ? '−' : '+') + fmt(Math.abs(st.jump)) + '%') + '</td><td>' + stageFromWords(side, i) + '</td><td>' + (st.hours == null ? '—' : fmt(st.hours)) + '</td><td>' + fmt(st.watts / 1000, 1) + '</td></tr>'; });
       h += '</tbody></table>';
+      const notes = stagingNotes(side); if (notes.length) h += '<p class="rleg">' + notes.map(escH).join(' ') + '</p>';
     });
     return h;
   }
@@ -6930,24 +6910,24 @@ const VENT = (function () {
       sheets.push({ name: b.type + ' - ' + dname(b.inst), cols: [38, 26, 24, 40, 24, 14, 14, 14, 14, 16, 52], rows });
     });
     // ---- Fan staging sheet: the stages and the yearly fan electricity of every barn that has fans ----
-    const stg = [];
+    const stg = [], say = t => (String(t).match(/\S.{0,149}(?=\s|$)/g) || []).forEach(l => stg.push([{ v: l, s: S.NOTE }]));   // a long explanation: note lines across the sheet
     barns.forEach(b => {
       const plan = stagingPlan(config, b.type, b.inst), have = scen(b).filter(s => plan.sides[s[4]] && plan.sides[s[4]].ready); if (!have.length) return;
       if (stg.length) stg.push([]);
       stg.push(head([barnLabel(b) + ': fan staging']));
-      stg.push([T(stagingAssumptions(plan))]);
+      say(stagingAssumptions(plan));
       have.forEach(s => {
         const side = plan.sides[s[4]];
         stg.push([]); stg.push(head([s[0] + ': stage', 'Fans running', 'CFM', '% of max', 'Step up, %', 'From outdoor °F', 'Hours / yr', 'kW']));
-        side.stages.forEach((st, i) => stg.push([R(i + 1, 0), T(stageFanList(side, st)), R(st.cfm, 0), R(st.pct, 0), R(st.jump, 0), i === 0 ? T(side.stages.length > 1 && side.stages[1].fromF != null ? 'below ' + fmt(side.stages[1].fromF) : '—') : R(st.fromF, 0), R(st.hours, 0), R(st.watts / 1000, 1)]));
-        stagingNotes(side).forEach(n => stg.push([T(''), T(n)]));
+        side.stages.forEach((st, i) => stg.push([R(i + 1, 0), T(stageFanList(side, st)), R(st.cfm, 0), R(st.pct, 0), R(st.jump, 0), typeof stageFrom(side, i) === 'number' ? R(st.fromF, 0) : T(stageFromWords(side, i)), R(st.hours, 0), R(st.watts / 1000, 1)]));
+        stagingNotes(side).forEach(say);
       });
       if (plan.curve) {
         stg.push([]); stg.push(head(['Fan electricity in a typical year' + (b.isFar ? ' (one room)' : '')].concat(have.map(s => s[0]))));
         const line = (l, f) => stg.push([T(l)].concat(have.map(s => f(plan.sides[s[4]]))));
         line('kWh per year', s => R(s.kwh, 0)); line('Cost per year, $', s => R(s.cost, 0)); line('Average CFM per watt', s => R(s.cfmPerW, 1));
         if (plan.rooms > 1) { line('Whole building (' + fmt(plan.rooms) + ' rooms), kWh per year', s => R(s.kwh * plan.rooms, 0)); line('Whole building, cost per year, $', s => R(s.cost * plan.rooms, 0)); }
-        const sv = have.length > 1 ? stagingSavings(plan) : null; if (sv) stg.push([T(savingsText(plan, sv))]);
+        const sv = have.length > 1 ? stagingSavings(plan) : null; if (sv) say(savingsText(plan, sv, 'as-installed'));
       }
     });
     if (stg.length) sheets.push({ name: 'Fan staging', cols: [34, 62, 14, 12, 12, 16, 12, 10], rows: stg });
@@ -7414,8 +7394,12 @@ const VENT = (function () {
   const stageFanList = (side, st) => st.n.map((n, k) => !(n > 0) ? null : n < 1 ? stageFanName(side.rows[k]) + (n < STAGE.timerBelow ? ' on a timer (' + Math.round(n * 100) + '% of the time)' : ' at ' + Math.round(n * 100) + '% of its air') : String(Math.round(n * 100) / 100) + ' × ' + stageFanName(side.rows[k])).filter(Boolean).join(', ') || 'none';
   const partSpeed = side => side.stages.some(s => s.n.some(n => n % 1 > 1e-9));
   // the stages the typical year never reaches (the coldest ones): the animals' own heat keeps the barn above them
+  const neverRun = side => { let n = 0; while (n < side.stages.length - 1 && side.stages[n].hours != null && side.stages[n].hours < 1) n++; return n; };
+  // Where stage i starts, outdoors. A stage that never comes on has no temperature (it would read something like -61 °F), and the coldest one that does is simply "below" the next.
+  const stageFrom = (side, i) => { const st = side.stages, n = neverRun(side); if (i < n) return null; if (i === n) return st[i + 1] && st[i + 1].fromF != null ? { below: st[i + 1].fromF } : null; return st[i].fromF; };
+  const stageFromWords = (side, i) => { const v = stageFrom(side, i); return v == null ? '—' : typeof v === 'number' ? fmt(v) : 'below ' + fmt(v.below); };
   function coldNote(side) {
-    let n = 0; while (n < side.stages.length - 1 && side.stages[n].hours != null && side.stages[n].hours < 1) n++;
+    const n = neverRun(side);
     return n ? (n === 1 ? 'Stage 1 never comes on' : 'Stages 1 to ' + n + ' never come on') + ' in this typical year: the animals give off so much heat that the barn needs more air even on the coldest days.' : '';
   }
   // what the curve assumes, in one line
@@ -7441,7 +7425,7 @@ const VENT = (function () {
     return out;
   }
   // The curve and the two stage ladders: airflow against outdoor temperature
-  function stagingChartSvg(plan) {
+  function stagingChartSvg(plan, was) {
     const have = ['existing', 'proposed'].filter(k => plan.sides[k] && plan.sides[k].ready); if (!have.length || !plan.curve) return '';
     const all = []; have.forEach(k => plan.sides[k].stages.forEach(s => all.push(s)));
     const starts = all.filter(s => s.fromF != null).map(s => s.fromF), x0 = Math.floor(Math.max(-20, Math.min(0, ...starts.map(v => v - 10))) / 10) * 10, x1 = Math.ceil(Math.max(100, ...starts.map(v => v + 10)) / 10) * 10;
@@ -7451,7 +7435,7 @@ const VENT = (function () {
     for (let v = 0; v <= y1 + 1e-6; v += step) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + f(Y(v)) + '" y2="' + f(Y(v)) + '" stroke="#e3e8ee"/><text x="' + (L - 6) + '" y="' + f(Y(v) + 4) + '" text-anchor="end" fill="#5b6b78">' + fmt(v) + '</text>';
     for (let t = x0; t <= x1; t += 10) g += '<line x1="' + f(X(t)) + '" x2="' + f(X(t)) + '" y1="' + (H - B) + '" y2="' + (H - B + 4) + '" stroke="#9aa6b2"/><text x="' + f(X(t)) + '" y="' + (H - B + 16) + '" text-anchor="middle" fill="#5b6b78">' + t + '</text>';
     g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="#9aa6b2"/><text x="' + f((L + W - R) / 2) + '" y="' + (H - 4) + '" text-anchor="middle" fill="#426170">Outdoor temperature, °F</text><text x="4" y="14" fill="#426170">Airflow, CFM' + (plan.settings.far ? ' per room' : '') + '</text>';
-    const look = { existing: { c: '#8b98a5', w: 2.5, n: 'Existing' }, proposed: { c: '#36BAF2', w: 3, n: 'Proposed' } };
+    const look = { existing: { c: '#8b98a5', w: 2.5, n: was || 'Existing' }, proposed: { c: '#36BAF2', w: 3, n: 'Proposed' } };
     have.forEach(k => { const st = plan.sides[k].stages; let d = 'M' + f(X(x0)) + ' ' + f(Y(st[0].cfm)); st.slice(1).forEach(s => { const x = f(X(Math.max(x0, Math.min(x1, s.fromF)))); d += ' H' + x + ' V' + f(Y(s.cfm)); }); d += ' H' + f(X(x1)); g += '<path class="stg-line stg-' + k + '" d="' + d + '" fill="none" stroke="' + look[k].c + '" stroke-width="' + look[k].w + '"/>'; });
     // the smooth curve: the airflow the room needs at each outdoor temperature
     const pts = [], c = plan.curve, lo = Math.max(1, c.ref.min * 0.5), hi = c.ref.max * 1.25; for (let i = 0; i <= 80; i++) { const v = lo * Math.pow(hi / lo, i / 80), t = c.outdoorF(v); if (t >= x0 && t <= x1 && v <= y1) pts.push(f(X(t)) + ' ' + f(Y(v))); }
@@ -7467,8 +7451,8 @@ const VENT = (function () {
     const same = p.air / 60 / e.cfmPerW / 1000;
     return { same: same * plan.rooms, prop: p.kwh * plan.rooms, kwh: (same - p.kwh) * plan.rooms, cost: (same - p.kwh) * plan.weather.price * plan.rooms };
   }
-  const savingsText = (plan, sv) => { const less = Math.round(sv.same) - Math.round(sv.prop);   // the three numbers add up as printed
-    return 'To move the air the Proposed fans move in a year, the Existing fans would use ' + fmt(sv.same) + ' kWh and the Proposed fans use ' + fmt(sv.prop) + ' kWh: ' + (less >= 1 ? fmt(less) + ' kWh ($' + fmt(sv.cost) + ') less per year' : less <= -1 ? fmt(-less) + ' kWh ($' + fmt(-sv.cost) + ') more per year' : 'about the same') + (plan.rooms > 1 ? ', all ' + fmt(plan.rooms) + ' rooms together.' : '.'); };
+  const savingsText = (plan, sv, was) => { const less = Math.round(sv.same) - Math.round(sv.prop);   // the three numbers add up as printed
+    return 'To move the air the Proposed fans move in a year, the ' + (was || 'Existing') + ' fans would use ' + fmt(sv.same) + ' kWh and the Proposed fans use ' + fmt(sv.prop) + ' kWh: ' + (less >= 1 ? fmt(less) + ' kWh ($' + fmt(sv.cost) + ') less per year' : less <= -1 ? fmt(-less) + ' kWh ($' + fmt(-sv.cost) + ') more per year' : 'about the same') + (plan.rooms > 1 ? ', all ' + fmt(plan.rooms) + ' rooms together.' : '.'); };
   const priceText = v => { const s = (+v).toFixed(3); return '$' + (s.endsWith('0') ? s.slice(0, -1) : s); };
   const CFMW_HOW = { published: 'published', beyond: 'published, carried past its last tested pressure', estimate: 'estimate from the input watts', size: 'estimate: average for a fan this size', typed: 'typed in' };
   const CATS = {
@@ -8046,7 +8030,7 @@ const VENT = (function () {
         const c = u.cells[i]; st.n.forEach((v, k) => { const inp = c.inputs[k]; if (document.activeElement !== inp) { inp.value = String(v); inp.classList.remove('bad-in'); } inp.classList.toggle('stg-on', v > 0); });
         c.cfm.textContent = fmt(st.cfm); c.pct.textContent = st.pct == null ? '—' : fmt(st.pct) + '%';
         c.jump.textContent = stgPct(st.jump); c.jump.className = 'stg-num' + (st.jump == null ? '' : st.jump >= 99.5 ? ' stg-bad' : st.jump > 40.5 || st.jump <= 0 ? ' stg-warn' : st.jump < 29.5 ? ' stg-low' : '');
-        c.from.textContent = i === 0 ? (side.stages.length > 1 && side.stages[1].fromF != null ? 'below ' + fmt(side.stages[1].fromF) : '—') : st.fromF == null ? '—' : fmt(st.fromF);
+        c.from.textContent = stageFromWords(side, i);
         c.hours.textContent = st.hours == null ? '—' : fmt(st.hours); c.kw.textContent = fmt(st.watts / 1000, 1);
       });
       if (side.stale) note('The fan table changed since these stages were typed, so the app’s stages are shown.', 'warn');
@@ -9307,7 +9291,7 @@ const SHELL = (function () {
     ['Design the proposed side.', 'Type what you plan to put in, or press “✨ Recommend sizing” and the app sizes the whole barn to its goals. Then change anything you like. If there is no wall left to add more of a table, press 🔓 Lock on it: Recommend sizing keeps it as typed, works out the pressure it needs and sizes the rest around it.'],
     ['Read the results.', 'Each barn is compared with its goals (open “Targets” to change them for that barn). The checks say Sufficient or Insufficient, and “To add” under a proposed table says how much more to buy. A cool cell pad that runs too fast is flagged. The fan factor and static pressure are yours to set; the app calculates them until you type your own.'],
     ['Stage the fans.', 'Under the two sides, “Fan Staging & Energy” lists the stages: which fans run in each, the airflow, the step up from the stage before and the outdoor temperature it starts at, with a curve of airflow against outdoor temperature. Stage 1 is the fans on Min Qty and the last stage is every fan that counts toward max (side wall fans switch off after the second tunnel stage); the app fills in the stages between, aiming for 30 to 40% more air at each and avoiding a step that doubles it. Type over any number to set the stages yourself (Back to the app’s stages undoes it). It also estimates a year of fan electricity for each side from the fans’ published CFM per watt and a typical year of weather: change the monthly temperatures, the price of electricity, the animal weight or the set point to suit the site. Heating fuel is not included.'],
-    ['Make a report.', 'Press “🖨 Report / PDF”. The Summary is plain words and charts, a good one to give the client. “Summary and technical details” adds the numbers, assumptions and equipment behind the charts. Then print it or save it as a PDF.'],
+    ['Make a report.', 'Press “🖨 Report / PDF”. The Summary is plain words and charts, a good one to give the client. “Summary and technical details” adds the numbers, assumptions, fan stages and equipment behind the charts. Then print it or save it as a PDF.'],
     ['Export to Excel.', 'Press “📊 Export to Excel” and choose. The full workbook has a Summary sheet, one sheet for each barn with the checks and the assumptions, and a Fan staging sheet. The equipment schedule is just what is being added, like a schedule in Revit: more of the same equipment lists only the extra, and all-new equipment is listed in full. It has a list with the count of each item, then a sheet for each kind of equipment, ready to sort and filter.'],
     ['Finish and keep it.', 'Your sites save on this device as you type. “✓ Mark complete” moves a finished site to Past sites, and “↺ Reopen site” brings it back. “⤓ Export” saves a backup file of the site and “⤒ Import” loads one.']
   ];
@@ -9668,7 +9652,7 @@ const SHELL = (function () {
     const bReport = el('button', 'btn btn-report', '🖨 Report / PDF'); bReport.title = 'Preview / save the report as a PDF'; bReport.addEventListener('click', () => {
       if (!ventApi) return;
       const make = style => ventApi.buildReport(printArea, Object.assign(meta(), { style }), () => window.print());
-      modal('Which report?', ['Summary: plain words and charts that show how each barn compares with its goals. A good one to give the client.', 'Summary and technical details: the same, followed by the numbers, assumptions and equipment behind the charts.'], [
+      modal('Which report?', ['Summary: plain words and charts that show how each barn compares with its goals. A good one to give the client.', 'Summary and technical details: the same, followed by the numbers, assumptions, fan stages and equipment behind the charts.'], [
         { label: 'Summary', kind: 'primary', run: () => make('summary') }, { label: 'Summary and technical details', run: () => make('full') }, { label: 'Cancel' }]);
     });
     const bState = el('button', 'btn', isPast(site) ? '↺ Reopen site' : '✓ Mark complete'); bState.title = isPast(site) ? 'Move this site back to Current sites to keep working on it' : 'Finished — move to Past sites (kept for reference)';
